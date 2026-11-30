@@ -537,7 +537,7 @@ class _SlideSwitchState extends State<SlideSwitch> with SingleTickerProviderStat
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(h / 2 + 6),
                     gradient: SweepGradient(
-                      colors: const [...kDanceColors, kDanceColors[0]],
+                      colors: [...kDanceColors, kDanceColors[0]],
                       transform: GradientRotation(_danceCtl.value * 2 * pi),
                     ),
                     boxShadow: [
