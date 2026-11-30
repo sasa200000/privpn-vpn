@@ -2959,7 +2959,7 @@ class InfoPage extends StatelessWidget {
           enabled: lightDanceEnabled(),
           radius: 18,
           width: 3,
-            Container(
+          child: Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(colors: [p.accent, const Color(0xFF1F6FE0)]),
                 borderRadius: BorderRadius.circular(18),
