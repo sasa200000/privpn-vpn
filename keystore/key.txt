@@ -1,0 +1,2 @@
+alias=privpn
+password=b6f64c55ad8866f59059f6c234110c8b

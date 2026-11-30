@@ -1,0 +1,6 @@
+beta44 (open source)
+- Removed the database, the admin app, all SQL and the server folder. The app is fully client-side.
+- Removed every embedded key, URL and sample config; users add their own servers.
+- Removed cloud backup, usage/error reporting and admin-controlled settings.
+- Updater reads releases from the public repository without a token.
+- Real sequential ping test with per-row spinner, extra advanced settings, upgraded globe.
