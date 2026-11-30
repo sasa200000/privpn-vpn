@@ -637,9 +637,10 @@ class _SlideSwitchState extends State<SlideSwitch> with SingleTickerProviderStat
           Text(working ? 'Connecting...' : (on ? 'Connected' : 'Tap to Connect'),
               style: TextStyle(color: dance ? (on ? borderGlow : const Color(0xFFF5D90A)) : (on ? green : const Color(0xFF9FB0DA)), fontSize: 16, letterSpacing: 0.4)),
         ]),
-        ),
+      ),
       ),
     );
+    return rail;
   }
 
   /// اگر فعال باشد، ویجت را با هر تیک کنترلرِ رقص نور دوباره می‌سازد تا
