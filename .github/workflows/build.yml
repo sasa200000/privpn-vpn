@@ -262,7 +262,8 @@ jobs:
           python3 tools/prepare_apps_android.py client
           mkdir -p client/android/app/libs
           LIBV2RAY_TAG="v26.10.17"
-          LIBV2RAY_SHA="$(git ls-remote https://github.com/2dust/AndroidLibXrayLite "refs/tags/${LIBV2RAY_TAG}" "refs/tags/${LIBV2RAY_TAG}^{}" | sort -k2 | tail -1 | cut -f1)"
+          # SHA ثابت تگ v26.10.17 — بدست آمده از git ls-remote؛ تا در Actions وابسته به کش/شبکه نباشد
+          LIBV2RAY_SHA="1be1e621be15702da7b7faf16ef83f2493c5aa01"
           if [ -z "$LIBV2RAY_SHA" ]; then echo "::error::libv2ray tag ${LIBV2RAY_TAG} not found"; exit 1; fi
           rm -rf combined && mkdir combined
           CORE_DIR="$PWD/client/third_party/privpn-core/core"
