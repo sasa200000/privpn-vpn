@@ -32,7 +32,7 @@ import 'widgets.dart';
 
 part 'desktop_ui.dart';
 
-const String telegramUrl = 'https://t.me/sasa200000';
+const String telegramUrl = 'https://t.me/mohmdnini';
 
 void snack(BuildContext c, String m) {
   ScaffoldMessenger.of(c).hideCurrentSnackBar();

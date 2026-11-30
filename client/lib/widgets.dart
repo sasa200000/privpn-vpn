@@ -528,6 +528,24 @@ class _SlideSwitchState extends State<SlideSwitch> with SingleTickerProviderStat
         child: Directionality(
           textDirection: TextDirection.ltr,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
+          // حلقه‌ی رقص نور رنگین‌کمانی دورتادور دکمه (فقط بعد از اتصال)
+          Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
+            if (dance && on)
+              Positioned(
+                left: -6, right: -6, top: -6, bottom: -6,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(h / 2 + 6),
+                    gradient: SweepGradient(
+                      colors: const [...kDanceColors, kDanceColors[0]],
+                      transform: GradientRotation(_danceCtl.value * 2 * pi),
+                    ),
+                    boxShadow: [
+                      BoxShadow(color: borderGlow.withOpacity(0.55), blurRadius: 22, spreadRadius: 2),
+                    ],
+                  ),
+                ),
+              ),
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: working ? null : () => on ? widget.onChanged(false) : _wantConnect(),
@@ -633,6 +651,7 @@ class _SlideSwitchState extends State<SlideSwitch> with SingleTickerProviderStat
               ]),
             ),
           ),
+          ]),
           const SizedBox(height: 12),
           Text(working ? 'Connecting...' : (on ? 'Connected' : 'Tap to Connect'),
               style: TextStyle(color: dance ? (on ? borderGlow : const Color(0xFFF5D90A)) : (on ? green : const Color(0xFF9FB0DA)), fontSize: 16, letterSpacing: 0.4)),
