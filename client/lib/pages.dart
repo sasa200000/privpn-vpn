@@ -2955,32 +2955,37 @@ class InfoPage extends StatelessWidget {
           ]),
         ),
         const SizedBox(height: 10),
-        Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [p.accent, const Color(0xFF1F6FE0)]),
-            borderRadius: BorderRadius.circular(18),
-            boxShadow: [BoxShadow(color: p.accent.withOpacity(0.5), blurRadius: 10)],
-          ),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(18),
-            onTap: () async {
-              await Clipboard.setData(const ClipboardData(text: telegramUrl));
-              if (context.mounted) snack(context, 'لینک کپی شد');
-            },
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              child: Directionality(
-                textDirection: TextDirection.ltr,
-                child: Row(children: [
-                  SizedBox(width: 24),
-                  Expanded(
-                      child: Center(
-                          child: Text(telegramUrl, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15)))),
-                  Icon(Icons.copy_rounded, color: Colors.white, size: 22),
-                ]),
+        DancingBorderBox(
+          enabled: lightDanceEnabled(),
+          radius: 18,
+          width: 3,
+            Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(colors: [p.accent, const Color(0xFF1F6FE0)]),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: [BoxShadow(color: p.accent.withOpacity(0.5), blurRadius: 10)],
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () async {
+                  await Clipboard.setData(const ClipboardData(text: telegramUrl));
+                  if (context.mounted) snack(context, 'لینک کپی شد');
+                },
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Row(children: [
+                      SizedBox(width: 24),
+                      Expanded(
+                          child: Center(
+                              child: Text(telegramUrl, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15)))),
+                      Icon(Icons.copy_rounded, color: Colors.white, size: 22),
+                    ]),
+                  ),
+                ),
               ),
             ),
-          ),
         ),
         const SizedBox(height: 14),
         Directionality(

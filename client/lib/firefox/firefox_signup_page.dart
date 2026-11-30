@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart' as wf;
 import 'package:webview_windows/webview_windows.dart' as ww;
 
@@ -33,7 +34,16 @@ Future<void> startFirefoxSignUp(BuildContext context) async {
   if (ok != true || !context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);
   void say(String text) => messenger.showSnackBar(SnackBar(content: Text(text)));
-  if (Platform.isWindows || Platform.isAndroid) {
+  // اندروید: ثبت‌نام در مرورگر واقعی گوشی باز می‌شود تا کپچای Mozilla (hCaptcha)
+  // درست نمایش داده و تأیید شود؛ WebView داخلی کپچا را رندر نمی‌کند.
+  if (Platform.isAndroid) {
+    final ok = await launchUrl(Uri.parse(_signupUrl), mode: LaunchMode.externalApplication);
+    say(ok
+        ? 'صفحه‌ی ثبت‌نام در مرورگر باز شد؛ ثبت‌نام کن و بعد برگرد و Login بزن'
+        : 'مرورگر باز نشد؛ آدرس را دستی باز کن: $_signupUrl');
+    return;
+  }
+  if (Platform.isWindows) {
     final done = await Navigator.push<bool>(
       context,
       MaterialPageRoute(builder: (_) => const FirefoxSignupPage()),
