@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'api.dart';
 import 'app_tunnel.dart';
+import 'cores.dart';
 import 'tunnel_page.dart';
 import 'cloud_backup.dart';
 import 'config_import.dart';
@@ -2294,6 +2295,88 @@ class _ConnPopupState extends State<ConnPopup> {
   }
 }
 
+// ---------------------------------------------------------------------------//
+//  صفحهٔ «موتورهای اتصال»: هسته‌ها/پروتکل‌هایی که اپ با آن‌ها کانفیگ را وصل می‌کند
+// ---------------------------------------------------------------------------
+class EnginesPage extends StatelessWidget {
+  const EnginesPage({super.key});
+
+  Widget _chip(P p, String s) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: p.bg,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: p.border),
+        ),
+        child: Text('$s://', textDirection: TextDirection.ltr, style: TextStyle(color: p.accent2, fontSize: 11.5, fontWeight: FontWeight.w700)),
+      );
+
+  Widget _card(P p, CoreDef c) => Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: p.card,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: p.border.withOpacity(0.5)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: p.accent.withOpacity(0.14)),
+              child: Icon(Icons.memory_rounded, color: c.enabled ? p.accent2 : p.sub, size: 21),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(c.name, style: TextStyle(color: p.text, fontSize: 15.5, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 2),
+                Text(c.note.isEmpty ? 'موتور اتصال' : c.note, style: TextStyle(color: p.sub, fontSize: 11.5, height: 1.5)),
+              ]),
+            ),
+            Icon(c.enabled ? Icons.check_circle_rounded : Icons.cancel_rounded, color: c.enabled ? const Color(0xFF29E07F) : p.sub, size: 20),
+          ]),
+          const SizedBox(height: 10),
+          Wrap(spacing: 6, runSpacing: 6, children: [for (final s in c.schemes) _chip(p, s)]),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final p = P.of(context);
+    final list = Cores.all;
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: p.bg,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          iconTheme: IconThemeData(color: p.text),
+          title: Text('موتورهای اتصال', style: TextStyle(color: p.text, fontWeight: FontWeight.w800, fontSize: 18)),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+          children: [
+            Text(
+              'هر لینک کانفیگ با اولین موتوری که پروتکلش را بلد باشد وصل می‌شود. موتورهایی که ادمین غیرفعال کرده باشد اینجا خاکستری می‌شوند. برای استفاده، کافی است کانفیگی با پروتکل مربوطه (مثلاً warp://) داشته باشید.',
+              style: TextStyle(color: p.sub, fontSize: 12.5, height: 1.7),
+            ),
+            const SizedBox(height: 14),
+            for (final c in list) _card(p, c),
+            if (list.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 30),
+                child: Text('هیچ موتوری در دسترس نیست', textAlign: TextAlign.center, style: TextStyle(color: p.sub, fontSize: 13)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -2310,6 +2393,14 @@ class _SettingsPageState extends State<SettingsPage> {
       if (l.isNotEmpty) return '${flagOf('${l.first['code']}')} ${l.first['country']}';
     }
     return 'انتخاب دستی';
+  }
+
+  /// خلاصه‌ای از موتورهای فعال برای زیرعنوان تنظیمات
+  String _enginesLabel() {
+    final n = Cores.all;
+    if (n.isEmpty) return 'هیچ موتوری فعال نیست';
+    final names = [for (final c in n) c.name];
+    return names.length <= 4 ? names.join('، ') : '${names.take(4).join('، ')} و ${names.length - 4} تای دیگر';
   }
 
   String _themeLabel() {
@@ -2509,6 +2600,13 @@ class _SettingsPageState extends State<SettingsPage> {
             await Navigator.push(context, adaptiveRoute((_) => const LocationsPage()));
             if (mounted) setState(() {});
           },
+        ),
+        STile(
+          icon: Icons.memory_rounded,
+          iconColor: const Color(0xFF00A3BF),
+          title: 'موتورهای اتصال',
+          subtitle: _enginesLabel(),
+          onTap: () => Navigator.push(context, adaptiveRoute((_) => const EnginesPage())),
         ),
       ]),
       const SSection('عمومی'),

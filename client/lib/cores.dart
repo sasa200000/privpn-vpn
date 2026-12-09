@@ -59,7 +59,19 @@ class Cores {
   static final ValueNotifier<int> rev = ValueNotifier(0);
   static bool _loaded = false;
 
-  static List<CoreDef> get all => [for (final c in (remote.value ?? builtin)) if (c.enabled) c];
+  /// موتورهای در دسترس: ردیف‌های دیتابیس (مدیریت ادمین) به‌علاوه‌ی هر موتور داخلی
+  /// که ادمین هنوز برایش ردیفی نساخته — تا WARP/Proton بدون اجرای SQL هم دیده شوند
+  static List<CoreDef> get all {
+    final rem = remote.value;
+    if (rem == null) return [for (final c in builtin) if (c.enabled) c];
+    final ids = {for (final c in rem) c.id};
+    return [
+      for (final c in rem)
+        if (c.enabled) c,
+      for (final c in builtin)
+        if (c.enabled && !ids.contains(c.id)) c,
+    ];
+  }
 
   static String schemeOf(String link) {
     final i = link.indexOf('://');
