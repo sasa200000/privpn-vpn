@@ -374,7 +374,7 @@ jobs:
           set -uo pipefail
           if [ -z "${GH_TOKEN:-}" ]; then echo "::warning::UPDATE_MIRROR_TOKEN is not set; skipping mirror publish"; exit 0; fi
           TAG="v1.0.${{ github.run_number }}"
-          gh release view "$TAG" --repo "$MIRROR_REPO" >/dev/null 2>&1 || gh release create "$TAG" --repo "$MIRROR_REPO" --target "${{ github.sha }}" --title "Privpn VPN $TAG" --notes "Automatic build $TAG" --latest || sleep 8
+          gh release view "$TAG" --repo "$MIRROR_REPO" >/dev/null 2>&1 ||          gh release create "$TAG" --repo "$MIRROR_REPO" --title "Privpn VPN $TAG" --notes "Automatic build $TAG" --latest || sleep 8
           gh release upload "$TAG" out/PrivpnVPN-Android-*.apk --repo "$MIRROR_REPO" --clobber
 
   windows:
