@@ -531,20 +531,14 @@ class _SlideSwitchState extends State<SlideSwitch> with SingleTickerProviderStat
           // حلقه‌ی رقص نور رنگین‌کمانی دورتادور دکمه (فقط بعد از اتصال)
           Container(
             padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(h / 2 + 7),
-              gradient: (dance && on)
-                  ? SweepGradient(
-                      colors: [...kDanceColors, kDanceColors[0]],
-                      transform: GradientRotation(_danceCtl.value * 2 * pi),
-                    )
-                  : null,
-              boxShadow: (dance && on)
-                  ? [
-                      BoxShadow(color: borderGlow.withOpacity(0.6), blurRadius: 24, spreadRadius: 4),
-                    ]
-                  : null,
-            ),
+            decoration: (dance && on)
+                ? danceRingDecoration(
+                    mode: lightDanceMode(),
+                    t: _danceCtl.value,
+                    radius: h / 2 + 7,
+                    glowBlur: 24,
+                  )
+                : BoxDecoration(borderRadius: BorderRadius.circular(h / 2 + 7)),
             child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: working ? null : () => on ? widget.onChanged(false) : _wantConnect(),

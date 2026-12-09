@@ -2914,6 +2914,15 @@ class _AdvancedPageState extends State<AdvancedPage> {
       const SSection('ظاهر و رقص نور', icon: Icons.auto_awesome_rounded),
       SCard(children: [
         _sw(Icons.auto_awesome_rounded, const Color(0xFFFF3DF0), 'رقص نور رنگین‌کمانی', 'هاله‌ی متحرک دور دکمه‌ی اتصال، کارت‌های دانلود/آپلود و پروتکل — هر ثانیه رنگ عوض می‌کند', 'light_dance_on', true),
+        STile(
+          icon: Icons.palette_rounded,
+          iconColor: const Color(0xFF9B4DFF),
+          title: 'شکل رقص نور',
+          subtitle: 'چند حالت متفاوت برای هاله‌ی دور دکمهٔ اتصال و کارت‌ها',
+          value: _labelOf(kDanceModeLabels, kDanceModeValues, Store.getInt('light_dance_mode', 0)),
+          onTap: () => _pick('شکل رقص نور', kDanceModeLabels, kDanceModeValues, Store.getInt('light_dance_mode', 0),
+              (v) => Store.setInt('light_dance_mode', v)),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

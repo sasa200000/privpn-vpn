@@ -24,6 +24,84 @@ const List<Color> kDanceColors = [
 /// آیا رقص نور روشن است؟ (از استور، با پیش‌فرض روشن)
 bool lightDanceEnabled() => Store.getBool('light_dance_on', true);
 
+/// شکل‌های مختلف رقص نور (در تنظیمات پیشرفته انتخاب می‌شود)
+const List<String> kDanceModeLabels = [
+  'رنگین‌کمان چرخشی',
+  'نبض نور',
+  'مدار نورانی',
+  'بازوهای رنگی',
+  'هلال نرم',
+];
+const List<int> kDanceModeValues = [0, 1, 2, 3, 4];
+
+/// حالت انتخاب‌شدهٔ رقص نور (0 = رنگین‌کمانی، پیش‌فرض)
+int lightDanceMode() => Store.getInt('light_dance_mode', 0);
+
+/// رنگ وسطی بین دو رنگ طیف در لحظهٔ t (بین 0 تا 1)
+Color danceColorAt(double t) {
+  final x = t * kDanceColors.length;
+  final i = x.floor() % kDanceColors.length;
+  final j = (i + 1) % kDanceColors.length;
+  return Color.lerp(kDanceColors[i], kDanceColors[j], x - x.floor())!;
+}
+
+/// دکوراسیون حلقهٔ رقص نور دور دکمهٔ اتصال — بسته به حالت انتخابی شکل عوض می‌شود.
+Decoration danceRingDecoration({
+  required int mode,
+  required double t,
+  required double radius,
+  double glowBlur = 24,
+  double width = 7,
+}) {
+  final c = danceColorAt(t);
+  final rot = GradientRotation(t * 2 * math.pi);
+  switch (mode) {
+    case 1: // نبض نور
+      final k = math.sin(t * 2 * math.pi) * 0.5 + 0.5;
+      return BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: c.withOpacity(0.30 + 0.65 * k), width: width * 0.6),
+        boxShadow: [BoxShadow(color: c.withOpacity(0.18 + 0.6 * k), blurRadius: glowBlur * (0.4 + 1.0 * k), spreadRadius: 1 + 5 * k)],
+      );
+    case 2: // مدار نورانی (دنباله‌دار)
+      return BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        gradient: SweepGradient(
+          colors: [c.withOpacity(0), c.withOpacity(0.10), c.withOpacity(0.55), c.withOpacity(1), c.withOpacity(0)],
+          stops: const [0, 0.5, 0.72, 0.88, 1],
+          transform: rot,
+        ),
+        boxShadow: [BoxShadow(color: c.withOpacity(0.55), blurRadius: glowBlur * 0.8, spreadRadius: 3)],
+      );
+    case 3: // بازوهای رنگی
+      final seg = <Color>[];
+      for (final e in kDanceColors) {
+        seg.add(e);
+        seg.add(e.withOpacity(0.12));
+      }
+      return BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        gradient: SweepGradient(colors: [...seg, seg[0]], transform: rot),
+        boxShadow: [BoxShadow(color: c.withOpacity(0.45), blurRadius: glowBlur * 0.6, spreadRadius: 2)],
+      );
+    case 4: // هلال نرم
+      return BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        gradient: SweepGradient(
+          colors: [c.withOpacity(0.12), c, c.withOpacity(0.12), c],
+          transform: rot,
+        ),
+        boxShadow: [BoxShadow(color: c.withOpacity(0.32), blurRadius: glowBlur * 0.5, spreadRadius: 1)],
+      );
+    default: // 0 — رنگین‌کمان کامل (پیش‌فرض)
+      return BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        gradient: SweepGradient(colors: [...kDanceColors, kDanceColors[0]], transform: rot),
+        boxShadow: [BoxShadow(color: c.withOpacity(0.6), blurRadius: glowBlur, spreadRadius: 4)],
+      );
+  }
+}
+
 /// حلقه/هاله‌ی رنگین متحرک دور یک فرزند.
 /// [size] ابعاد ناحیه، [glowWidth] ضخامت هاله، [interval] مدت یک چرخه‌ی رنگی.
 class LightDanceBorder extends StatefulWidget {
@@ -131,14 +209,34 @@ class _DancingBorderBoxState extends State<DancingBorderBox>
       animation: _ctl,
       builder: (_, __) {
         final t = _ctl.value;
-        final idx = (t * kDanceColors.length).floor() % kDanceColors.length;
-        final col = kDanceColors[idx];
+        final mode = lightDanceMode();
+        final col = danceColorAt(t);
+        var w = widget.width;
+        var blur = 14.0;
+        var op = 0.55;
+        if (mode == 1) {
+          final k = math.sin(t * 2 * math.pi) * 0.5 + 0.5;
+          op = 0.18 + 0.62 * k;
+          w = widget.width * (0.7 + 0.8 * k);
+          blur = 8 + 18 * k;
+        } else if (mode == 2) {
+          op = 0.85;
+          blur = 22;
+          w = widget.width * 1.5;
+        } else if (mode == 3) {
+          op = 0.7;
+          blur = 10;
+          w = widget.width * 1.25;
+        } else if (mode == 4) {
+          op = 0.38;
+          blur = 24;
+        }
         return Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(widget.radius),
-            border: Border.all(color: col, width: widget.width),
+            border: Border.all(color: mode == 4 ? col.withOpacity(0.75) : col, width: w),
             boxShadow: [
-              BoxShadow(color: col.withOpacity(0.55), blurRadius: 14, spreadRadius: 1),
+              BoxShadow(color: col.withOpacity(op), blurRadius: blur, spreadRadius: 1),
             ],
           ),
           child: widget.child,
