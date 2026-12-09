@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-const Set<String> kSingboxSchemes = {'hysteria2', 'hy2', 'hysteria', 'hy', 'tuic', 'wireguard', 'wg'};
+const Set<String> kSingboxSchemes = {'hysteria2', 'hy2', 'hysteria', 'hy', 'tuic', 'wireguard', 'wg', 'warp', 'proton'};
 const Set<String> kAmneziaSchemes = {'awg', 'amneziawg'};
 
 String singboxEngineOf(String scheme) {
@@ -175,10 +175,14 @@ SingboxLink? parseSingboxLink(String link) {
     });
   }
 
-  if (scheme == 'wireguard' || scheme == 'wg' || scheme == 'awg' || scheme == 'amneziawg') {
-    final pub = _pick(q, ['publickey', 'public_key', 'peer_public_key', 'pbk']).replaceAll(' ', '+');
+  if (scheme == 'wireguard' || scheme == 'wg' || scheme == 'awg' || scheme == 'amneziawg' || scheme == 'warp' || scheme == 'proton') {
+    final isWarp = scheme == 'warp';
+    var pub = _pick(q, ['publickey', 'public_key', 'peer_public_key', 'pbk']).replaceAll(' ', '+');
+    // WARP: کلید عمومی پیر پیش‌فرض کلودفلر و پورت 2408 اگر در لینک نیامده باشد
+    if (pub.isEmpty && isWarp) pub = 'bmXOC+F1FxEMF7dy0kR59ru/dtpQH11E2QoxlOcYCU8=';
     if (user.isEmpty || pub.isEmpty) return null;
-    final addr = (q['address'] ?? q['ip'] ?? '10.0.0.2/32').split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).map((e) => e.contains('/') ? e : (e.contains(':') ? '$e/128' : '$e/32')).toList();
+    final warpPort = isWarp && port == 0 ? 2408 : port;
+    final addr = (q['address'] ?? q['ip'] ?? (isWarp ? '172.16.0.2/32' : '10.0.0.2/32')).split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).map((e) => e.contains('/') ? e : (e.contains(':') ? '$e/128' : '$e/32')).toList();
     final reserved = (q['reserved'] ?? '').split(',').map((e) => int.tryParse(e.trim())).whereType<int>().toList();
     final amn = <String, dynamic>{};
     for (final k in ['jc', 'jmin', 'jmax', 's1', 's2', 'h1', 'h2', 'h3', 'h4']) {
@@ -197,7 +201,7 @@ SingboxLink? parseSingboxLink(String link) {
       'peers': [
         {
           'address': host,
-          'port': port,
+          'port': warpPort,
           'public_key': pub,
           if (psk.isNotEmpty) 'pre_shared_key': psk,
           'allowed_ips': ['0.0.0.0/0', '::/0'],

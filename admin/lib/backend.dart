@@ -1688,6 +1688,44 @@ grant execute on function public.privpn_premium_status(text) to anon, authentica
 notify pgrst, 'reload schema';
 
 select 'premium ready' as premium_status;
+
+-- =====================================================================
+-- 14) موتورهای ویژه (Premium Engines) — WARP / Proton / WireGuard / Hysteria2 / TUIC
+--     اجرا: یک‌بار در Supabase › SQL Editor (idempotent)
+-- =====================================================================
+alter table public.cores add column if not exists premium boolean not null default false;
+
+insert into public.cores (id, name, kind, schemes, version, note, sort_order, premium) values
+  ('warp',   'Cloudflare WARP', 'singbox', 'warp',   'latest', 'Cloudflare WARP روی WireGuard — ویژه', 80, true),
+  ('proton', 'ProtonVPN',       'singbox', 'proton', 'latest', 'ProtonVPN روی WireGuard (با کانفیگ اکانت Proton) — ویژه', 90, true)
+on conflict (id) do update set
+  name = excluded.name, kind = excluded.kind, schemes = excluded.schemes,
+  note = excluded.note, premium = true;
+
+update public.cores set premium = true where id in ('singbox', 'wireguard', 'hysteria2', 'tuic');
+
+drop function if exists public.get_public_cores();
+create or replace function public.get_public_cores()
+returns table(id text, name text, kind text, schemes text, enabled boolean, version text, note text, template text, sort_order integer, premium boolean)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select c.id::text, coalesce(c.name::text, ''), coalesce(c.kind::text, 'custom'), coalesce(c.schemes::text, ''),
+         coalesce(c.enabled, true), coalesce(c.version::text, ''), coalesce(c.note::text, ''), coalesce(c.template::text, ''),
+         coalesce(c.sort_order, 100)::integer, coalesce(c.premium, false)
+    from public.cores c
+   order by c.sort_order asc, c.created_at asc
+   limit 100;
+$$;
+
+revoke all on function public.get_public_cores() from public;
+grant execute on function public.get_public_cores() to anon, authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+select 'engines ready' as engines_status;
 ''';
 
 
@@ -1792,6 +1830,7 @@ class Client {
           if (body != null && body.containsKey('note')) 'note': '${body['note']}',
           if (body != null && body.containsKey('template')) 'template': '${body['template']}',
           if (body != null && body.containsKey('sort')) 'sort_order': _n(body['sort']).toInt(),
+          if (body != null && body.containsKey('premium')) 'premium': body['premium'] == true,
         };
         if (patch.isNotEmpty) await _rest('PATCH', 'cores?id=eq.$cid', body: patch);
         return {'ok': true};
@@ -1819,6 +1858,7 @@ class Client {
               'kind': '${c['kind'] ?? 'custom'}',
               'schemes': '${c['schemes'] ?? ''}',
               'enabled': c['enabled'] != false,
+              'premium': c['premium'] == true,
               'version': '${c['version'] ?? ''}',
               'note': '${c['note'] ?? ''}',
               'template': '${c['template'] ?? ''}',
@@ -1843,6 +1883,7 @@ class Client {
           'note': '${b['note'] ?? ''}',
           'template': '${b['template'] ?? ''}',
           'sort_order': _n(b['sort'] ?? 100).toInt(),
+          'premium': b['premium'] == true,
         },
         extra: {'prefer': 'resolution=merge-duplicates,return=minimal'});
     return {'ok': true, 'id': id};

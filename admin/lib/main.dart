@@ -3606,6 +3606,15 @@ class _CoresPageState extends State<CoresPage> {
     }
   }
 
+  Future<void> _togglePremium(Map<String, dynamic> c, bool v) async {
+    try {
+      await widget.client.call('PUT', '/api/admin/cores/${c['id']}', body: {'premium': v});
+      await _load();
+    } catch (e) {
+      _snack('$e'.replaceFirst('Exception: ', ''));
+    }
+  }
+
   Future<void> _delete(Map<String, dynamic> c) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -3637,6 +3646,7 @@ class _CoresPageState extends State<CoresPage> {
     final tpl = TextEditingController(text: isNew ? '' : '${c['template']}');
     var kind = isNew ? 'singbox' : '${c['kind']}';
     if (!_kinds.containsKey(kind)) kind = 'custom';
+    var premium = isNew ? false : c['premium'] == true;
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => StatefulBuilder(
@@ -3660,6 +3670,15 @@ class _CoresPageState extends State<CoresPage> {
               TextField(controller: version, textDirection: TextDirection.ltr, decoration: inputDeco('نسخه', icon: Icons.update_rounded)),
               const SizedBox(height: 10),
               TextField(controller: note, decoration: inputDeco('توضیح', icon: Icons.notes_rounded)),
+              const SizedBox(height: 10),
+              Row(children: [
+                Checkbox(
+                  value: premium,
+                  activeColor: neonAmber,
+                  onChanged: (v) => setD(() => premium = v ?? false),
+                ),
+                const Expanded(child: Text('موتور ویژه (پریمیوم) — فقط کاربران دارای اشتراک بتوانند وصل شوند', style: TextStyle(fontSize: 12.5, height: 1.5))),
+              ]),
               const SizedBox(height: 10),
               TextField(
                 controller: tpl,
@@ -3688,6 +3707,7 @@ class _CoresPageState extends State<CoresPage> {
         'template': tpl.text.trim(),
         'enabled': isNew ? true : c['enabled'] != false,
         'sort': isNew ? 100 : c['sort'],
+        'premium': premium,
       });
       await _load();
     } catch (e) {
@@ -3711,11 +3731,27 @@ class _CoresPageState extends State<CoresPage> {
                 Text('${_kinds['${c['kind']}'] ?? c['kind']}  •  ${c['version']}', style: const TextStyle(color: sub, fontSize: 11.5)),
               ]),
             ),
+            GestureDetector(
+              onTap: () => _togglePremium(c, c['premium'] != true),
+              child: Tooltip(
+                message: c['premium'] == true ? 'موتور ویژه (پریمیوم) — بزن تا آزاد شود' : 'تبدیل به موتور ویژه (پریمیوم)',
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: (c['premium'] == true ? neonAmber : sub).withOpacity(0.16)),
+                  child: Icon(Icons.workspace_premium_rounded, color: c['premium'] == true ? neonAmber : sub, size: 19),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
             NeonToggle(value: enabled, onChanged: (v) => _toggle(c, v)),
           ]),
           if ('${c['note']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('${c['note']}', style: const TextStyle(color: sub, fontSize: 12, height: 1.5))),
           const SizedBox(height: 8),
-          Wrap(spacing: 6, runSpacing: 6, children: [for (final s in schemes) Pill(s.toUpperCase(), accent2, ltr: true)]),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            if (c['premium'] == true) const Pill('ویژه (پریمیوم)', neonAmber, icon: Icons.workspace_premium_rounded),
+            for (final s in schemes) Pill(s.toUpperCase(), accent2, ltr: true),
+          ]),
           const SizedBox(height: 8),
           Row(children: [
             Expanded(child: OutlinedButton.icon(onPressed: () => _edit(c), icon: const Icon(Icons.edit_rounded, size: 18), label: const Text('ویرایش'))),

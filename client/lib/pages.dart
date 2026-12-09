@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'api.dart';
 import 'app_tunnel.dart';
+import 'cores.dart';
 import 'tunnel_page.dart';
 import 'cloud_backup.dart';
 import 'config_import.dart';
@@ -363,7 +364,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       if (!mounted) return;
       if (r != null) {
         _logConnFail('خانه / اتصال خودکار هنگام باز شدن برنامه', r);
-        snack(context, _errText(r));
+        _showConnErr(context, r);
       } else {
         _logConnOk('خانه / اتصال خودکار هنگام باز شدن برنامه');
         if (Store.getBool('notif', true)) showConnPopup(context);
@@ -440,9 +441,17 @@ String _errText(String r) {
     case 'no_valid_ping':
     case 'server_dns':
       return 'سرور در دسترس نیست؛ کمی بعد دوباره تلاش کن';
+    case 'premium_required':
+      return 'این موتور ویژه (پریمیوم) است؛ اول اشتراک را فعال کن';
     default:
       return 'اتصال برقرار نشد؛ دوباره تلاش کن';
   }
+}
+
+/// نمایش خطای اتصال؛ اگر دلیل «پریمیوم لازم است» باشد، صفحهٔ فعال‌سازی هم باز می‌شود
+void _showConnErr(BuildContext context, String r) {
+  snack(context, _errText(r));
+  if (r == 'premium_required') openPremiumSheet(context);
 }
 
 void _logConnOk(String area) {
@@ -519,7 +528,7 @@ class _HomePageState extends State<HomePage> {
       if (!mounted) return;
       if (r != null) {
         _logConnFail('خانه / دکمه‌ی اتصال', r);
-        snack(context, _errText(r));
+        _showConnErr(context, r);
       } else {
         _logConnOk('خانه / دکمه‌ی اتصال');
         if (Store.getBool('notif', true)) showConnPopup(context);
@@ -1317,6 +1326,13 @@ class _PremiumPanelState extends State<PremiumPanel> {
               ),
             ],
             const SizedBox(height: 16),
+            if (Cores.premiumOnes.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text('موتورهای ویژه', style: TextStyle(color: p.sub, fontSize: 12, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              for (final e in Cores.premiumOnes) _feature(p, Icons.memory_rounded, e.name, e.note.isEmpty ? 'موتور ویژه' : e.note),
+              const SizedBox(height: 6),
+            ],
             _feature(p, Icons.lock_rounded, 'لوکیشن‌های ویژه', 'سرورهای پریمیوم برای شما باز می‌شوند'),
             _feature(p, Icons.bolt_rounded, 'اولویت اتصال', 'مسیر سریع‌تر در ساعات شلوغ'),
             _feature(p, Icons.workspace_premium_rounded, 'بدون محدودیت', 'بدون اخطار سقف مصرف'),
@@ -1482,7 +1498,7 @@ class _LocationsPageState extends State<LocationsPage> {
       setState(() => _pinging = false);
       if (r != null && r != 'cancelled' && r != 'no_valid_ping') {
         _logConnFail('لیست سرورها / تست پینگ و اتصال', r);
-        snack(context, _errText(r));
+        _showConnErr(context, r);
       }
     }
   }
