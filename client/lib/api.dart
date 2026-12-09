@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart' show Color;
+import 'package:cryptography/cryptography.dart';
 import 'store.dart';
 
 const String _sbBuildUrl = String.fromEnvironment('SB_URL', defaultValue: 'https://wduhnvfezwckmyihxxpy.supabase.co');
@@ -393,6 +394,76 @@ class Api {
       return r == null ? '' : '$r'.trim();
     } catch (_) {
       return '';
+    }
+  }
+
+  // ---------------- Cloudflare WARP: ساخت کانفیگ رایگان داخل خود اپ ----------------
+  /// یک دستگاه مجازی WARP می‌سازد و لینک `warp://` آماده را برمی‌گرداند.
+  /// نیازی به ثبت‌نام/رمز عبور نیست؛ همین‌طور که کلاینت رسمی وارپ می‌سازد.
+  static Future<Map<String, dynamic>> createWarpConfig({String host = 'engage.cloudflareclient.com', String name = ''}) async {
+    const endpoint = 'https://api.cloudflareclient.com/v0a2158/reg';
+    try {
+      final kp = await X25519().newKeyPair();
+      final pub = await kp.extractPublicKey();
+      final priv = await kp.extract();
+      final pubB64 = base64Encode(pub.bytes);
+      final privB64 = base64Encode(priv.bytes);
+
+      final r = await _sbRaw('POST', endpoint, body: <String, dynamic>{
+        'key': pubB64,
+        'install_id': '',
+        'fcm_token': '',
+        'tos': DateTime.now().toUtc().toIso8601String(),
+        'model': 'Android',
+        'serial_number': List.generate(16, (_) => _randHex1()).join(),
+        'locale': 'en_US',
+      }, userAgent: 'okhttp/3.12.1', timeout: 25);
+      if (r['status'] >= 400) return {'ok': false, 'error': 'WARP پاسخ نداد (HTTP ${r['status']})'};
+      final j = (r['body'] is Map) ? (r['body'] as Map) : <String, dynamic>{};
+      final cfg = j['config'];
+      String peer = '';
+      String addr = '172.16.0.2';
+      if (cfg is Map) {
+        final peers = cfg['peers'];
+        if (peers is List && peers.isNotEmpty && peers.first is Map) peer = '${(peers.first as Map)['public_key'] ?? ''}';
+        final iface = cfg['interface'];
+        if (iface is Map) {
+          final addrs = iface['addresses'];
+          if (addrs is Map) addr = '${addrs['v4'] ?? '172.16.0.2'}';
+        }
+      }
+      if (peer.isEmpty) return {'ok': false, 'error': 'پاسخ WARP نامعتبر بود؛ کمی بعد دوباره تلاش کن'};
+      final label = name.isEmpty ? 'WARP — Cloudflare' : name;
+      final link = 'warp://$privB64@$host:2408?publickey=$peer&address=$addr/32#$label';
+      return {'ok': true, 'link': link, 'name': label, 'host': host};
+    } catch (e) {
+      return {'ok': false, 'error': _short(e)};
+    }
+  }
+
+  static String _randHex1() => '0123456789abcdef'[DateTime.now().microsecondsSinceEpoch % 16];
+
+  /// POST به یک آدرس خارجی (خارج از Supabase) با هدر دلخواه
+  static Future<Map<String, dynamic>> _sbRaw(String method, String url, {Map<String, dynamic>? body, String userAgent = '', int timeout = 20}) async {
+    final c = HttpClient();
+    c.connectionTimeout = const Duration(seconds: 10);
+    try {
+      final rq = await c.openUrl(method, Uri.parse(url));
+      rq.headers.set('content-type', 'application/json');
+      rq.headers.set('accept', 'application/json');
+      if (userAgent.isNotEmpty) rq.headers.set('user-agent', userAgent);
+      if (body != null) rq.add(utf8.encode(jsonEncode(body)));
+      final res = await rq.close().timeout(Duration(seconds: timeout));
+      final text = await res.transform(utf8.decoder).join();
+      dynamic parsed;
+      try {
+        parsed = text.isEmpty ? null : jsonDecode(text);
+      } catch (_) {
+        parsed = null;
+      }
+      return {'status': res.statusCode, 'body': parsed};
+    } finally {
+      c.close(force: true);
     }
   }
 
