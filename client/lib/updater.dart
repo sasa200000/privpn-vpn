@@ -10,7 +10,9 @@ import 'store.dart';
 
 /// مخزن اصلی پروژه که ریلیزها در آن منتشر می‌شود: https://github.com/sasa200000/privpn-vpn (بخش Releases)
 /// آخرین نسخه از https://api.github.com/repos/sasa200000/privpn-vpn/releases/latest خوانده می‌شود.
-const String kUpdateRepo = 'sasa200000/privpn-vpn';
+/// مخزن عمومیِ بروزرسانی (ریپوی اصلی خصوصی است و بدون توکن خوانده نمی‌شود).
+/// با --dart-define=UPDATE_REPO=owner/repo قابل بازنویسی است.
+const String kUpdateRepo = String.fromEnvironment('UPDATE_REPO', defaultValue: 'sasa200000/privpn-updates');
 
 /// نسخه‌ی برنامه که ورک‌فلو هنگام بیلد می‌گذارد (مثلاً 1.0.42). روی اندروید نسخه‌ی واقعی نصب‌شده خوانده می‌شود.
 const String kAppVersion = String.fromEnvironment('APP_VERSION');

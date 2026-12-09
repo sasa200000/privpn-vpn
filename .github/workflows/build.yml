@@ -250,7 +250,7 @@ jobs:
           export KEY_PASSWORD="$KS_PASS"
           export KEY_ALIAS="$KS_ALIAS"
           BN="${{ github.run_number }}"
-          DEFS="--dart-define=SB_URL=$SB_URL --dart-define=SB_KEY=$SB_KEY --dart-define=TUNNEL_DOMAIN=${TUNNEL_DOMAIN:-} --dart-define=TUNNEL_PUBKEY=${TUNNEL_PUBKEY:-} --dart-define=UPDATE_REPO=sasa200000/privpn-vpn"
+          DEFS="--dart-define=SB_URL=$SB_URL --dart-define=SB_KEY=$SB_KEY --dart-define=TUNNEL_DOMAIN=${TUNNEL_DOMAIN:-} --dart-define=TUNNEL_PUBKEY=${TUNNEL_PUBKEY:-} --dart-define=UPDATE_REPO=sasa200000/privpn-updates"
           stopg() { pkill -f 'GradleDaemon|KotlinCompileDaemon' || true; sleep 2; free -h || true; }
           pip install pillow --quiet || pip install --break-system-packages pillow --quiet
           bash tools/scaffold.sh client android
@@ -364,6 +364,19 @@ jobs:
             gh release upload "$DRAFT_ID" out/PrivpnVPN-Android-*.apk --repo "${{ github.repository }}" --clobber || true
           fi
 
+      - name: Publish to public update mirror (in-app updater, no token needed)
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_MIRROR_TOKEN }}
+          MIRROR_REPO: sasa200000/privpn-updates
+        run: |
+          set -uo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then echo "::warning::UPDATE_MIRROR_TOKEN is not set; skipping mirror publish"; exit 0; fi
+          TAG="v1.0.${{ github.run_number }}"
+          gh release view "$TAG" --repo "$MIRROR_REPO" >/dev/null 2>&1 || gh release create "$TAG" --repo "$MIRROR_REPO" --target "${{ github.sha }}" --title "Privpn VPN $TAG" --notes "Automatic build $TAG" --latest || sleep 8
+          gh release upload "$TAG" out/PrivpnVPN-Android-*.apk --repo "$MIRROR_REPO" --clobber
+
   windows:
     if: ${{ inputs.windows && !inputs.simulator }}
     permissions:
@@ -453,7 +466,7 @@ jobs:
           sed -i 's/Parham VPN/Privpn VPN/g; s/parham_client/Privpn VPN/g' client/windows/runner/Runner.rc || true
           cp client/lib/vpn_android_stub.dart client/lib/vpn_android.dart
           sed -i '/flutter_v2ray/d' client/pubspec.yaml
-          (cd client && flutter pub get && flutter build windows --release --build-name="1.0.${{ github.run_number }}" --build-number="${{ github.run_number }}" --dart-define=APP_VERSION="1.0.${{ github.run_number }}" --dart-define=SB_URL="$SB_URL" --dart-define=SB_KEY="$SB_KEY" --dart-define=UPDATE_REPO="sasa200000/privpn-vpn")
+          (cd client && flutter pub get && flutter build windows --release --build-name="1.0.${{ github.run_number }}" --build-number="${{ github.run_number }}" --dart-define=APP_VERSION="1.0.${{ github.run_number }}" --dart-define=SB_URL="$SB_URL" --dart-define=SB_KEY="$SB_KEY" --dart-define=UPDATE_REPO="sasa200000/privpn-updates")
           mkdir -p client/build/windows/x64/runner/Release/firefox-core
           cp firefox-core-build/*.exe client/build/windows/x64/runner/Release/firefox-core/
           mkdir -p stage/PrivpnVPN-Windows
@@ -566,7 +579,7 @@ jobs:
           sed -i 's/"parham_client"/"Privpn VPN"/g' client/linux/runner/my_application.cc || true
           cp client/lib/vpn_android_stub.dart client/lib/vpn_android.dart
           sed -i '/flutter_v2ray/d' client/pubspec.yaml
-          (cd client && flutter pub get && flutter build linux --release --build-name="1.0.${{ github.run_number }}" --build-number="${{ github.run_number }}" --dart-define=APP_VERSION="1.0.${{ github.run_number }}" --dart-define=SB_URL="$SB_URL" --dart-define=SB_KEY="$SB_KEY" --dart-define=UPDATE_REPO="sasa200000/privpn-vpn")
+          (cd client && flutter pub get && flutter build linux --release --build-name="1.0.${{ github.run_number }}" --build-number="${{ github.run_number }}" --dart-define=APP_VERSION="1.0.${{ github.run_number }}" --dart-define=SB_URL="$SB_URL" --dart-define=SB_KEY="$SB_KEY" --dart-define=UPDATE_REPO="sasa200000/privpn-updates")
           B=client/build/linux/x64/release/bundle
           mkdir -p "$B/firefox-core" "$B/xray"
           cp firefox-core-build/privpn-vpn-core "$B/firefox-core/" && chmod +x "$B/firefox-core/privpn-vpn-core"
@@ -670,7 +683,7 @@ jobs:
           sed -i 's/"parham_client"/"Privpn VPN"/g' client/linux/runner/my_application.cc || true
           cp client/lib/vpn_android_stub.dart client/lib/vpn_android.dart
           sed -i '/flutter_v2ray/d' client/pubspec.yaml
-          (cd client && flutter pub get && flutter build linux --release --build-name="1.0.${{ github.run_number }}" --build-number="${{ github.run_number }}" --dart-define=APP_VERSION="1.0.${{ github.run_number }}" --dart-define=SB_URL="$SB_URL" --dart-define=SB_KEY="$SB_KEY" --dart-define=UPDATE_REPO="sasa200000/privpn-vpn")
+          (cd client && flutter pub get && flutter build linux --release --build-name="1.0.${{ github.run_number }}" --build-number="${{ github.run_number }}" --dart-define=APP_VERSION="1.0.${{ github.run_number }}" --dart-define=SB_URL="$SB_URL" --dart-define=SB_KEY="$SB_KEY" --dart-define=UPDATE_REPO="sasa200000/privpn-updates")
           B=client/build/linux/arm64/release/bundle
           mkdir -p "$B/firefox-core" "$B/xray"
           cp firefox-core-build/privpn-vpn-core "$B/firefox-core/" && chmod +x "$B/firefox-core/privpn-vpn-core"
@@ -789,7 +802,7 @@ jobs:
           done
           cp client/lib/vpn_android_stub.dart client/lib/vpn_android.dart
           sed -i '' '/flutter_v2ray/d' client/pubspec.yaml
-          (cd client && flutter pub get && flutter build macos --release --build-name="1.0.${{ github.run_number }}" --build-number="${{ github.run_number }}" --dart-define=APP_VERSION="1.0.${{ github.run_number }}" --dart-define=SB_URL="$SB_URL" --dart-define=SB_KEY="$SB_KEY" --dart-define=UPDATE_REPO="sasa200000/privpn-vpn")
+          (cd client && flutter pub get && flutter build macos --release --build-name="1.0.${{ github.run_number }}" --build-number="${{ github.run_number }}" --dart-define=APP_VERSION="1.0.${{ github.run_number }}" --dart-define=SB_URL="$SB_URL" --dart-define=SB_KEY="$SB_KEY" --dart-define=UPDATE_REPO="sasa200000/privpn-updates")
           APP="$(ls -d client/build/macos/Build/Products/Release/*.app | head -1)"
           mkdir -p "$APP/Contents/MacOS/firefox-core" "$APP/Contents/MacOS/xray" "$APP/Contents/MacOS/singbox"
           cp firefox-core-build/privpn-vpn-core "$APP/Contents/MacOS/firefox-core/"
