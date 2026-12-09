@@ -500,6 +500,17 @@ class _DashboardState extends State<Dashboard> {
   final Set<String> _locTried = {};
   final TextEditingController _usearch = TextEditingController();
   final TextEditingController _csearch = TextEditingController();
+  // ---- تب پریمیوم ----
+  List<Map<String, dynamic>> _pcodes = [];
+  List<Map<String, dynamic>> _pacts = [];
+  List<String> _pNew = [];
+  bool _pBusy = false;
+  String _pErr = '';
+  final TextEditingController _pCount = TextEditingController(text: '5');
+  final TextEditingController _pDays = TextEditingController(text: '30');
+  final TextEditingController _pUses = TextEditingController(text: '1');
+  final TextEditingController _pNote = TextEditingController();
+  final TextEditingController _pDevice = TextEditingController();
   String _uq = '';
   String _cq = '';
   int _uf = 0;
@@ -542,6 +553,11 @@ class _DashboardState extends State<Dashboard> {
     _liveTimer?.cancel();
     _usearch.dispose();
     _csearch.dispose();
+    _pCount.dispose();
+    _pDays.dispose();
+    _pUses.dispose();
+    _pNote.dispose();
+    _pDevice.dispose();
     super.dispose();
   }
 
@@ -737,8 +753,8 @@ class _DashboardState extends State<Dashboard> {
   }
 
   Widget _navBar() {
-    const icons = [Icons.insights_rounded, Icons.people_alt_rounded, Icons.dns_rounded, Icons.cloud_done_rounded, Icons.bug_report_rounded];
-    const labels = ['آمار', 'کاربران', 'کانفیگ‌ها', 'دیتابیس', 'لاگ'];
+    const icons = [Icons.insights_rounded, Icons.people_alt_rounded, Icons.dns_rounded, Icons.cloud_done_rounded, Icons.bug_report_rounded, Icons.workspace_premium_rounded];
+    const labels = ['آمار', 'کاربران', 'کانفیگ‌ها', 'دیتابیس', 'لاگ', 'پریمیوم'];
     return SafeArea(
       top: false,
       child: Container(
@@ -751,11 +767,14 @@ class _DashboardState extends State<Dashboard> {
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.55), blurRadius: 26, offset: const Offset(0, 10)), BoxShadow(color: accent.withOpacity(0.10), blurRadius: 30, spreadRadius: -6)],
         ),
         child: Row(children: [
-          for (var i = 0; i < 5; i++)
+          for (var i = 0; i < 6; i++)
             Expanded(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => _tab = i),
+                onTap: () {
+                  setState(() => _tab = i);
+                  if (i == 5) _loadPremium();
+                },
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 260),
                   curve: Curves.easeOutCubic,
@@ -1837,6 +1856,19 @@ class _DashboardState extends State<Dashboard> {
               Text(country.isEmpty ? 'لوکیشن نامشخص' : country, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: sub, fontSize: 12)),
             ]),
           ),
+          const SizedBox(width: 4),
+          GestureDetector(
+            onTap: () => _toggleConfigPremium(x, x['premium'] != true),
+            child: Tooltip(
+              message: x['premium'] == true ? 'لوکیشن ویژه (پریمیوم) — بزن تا برداشته شود' : 'تبدیل به لوکیشن ویژه (پریمیوم)',
+              child: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: (x['premium'] == true ? neonAmber : sub).withOpacity(0.16)),
+                child: Icon(Icons.workspace_premium_rounded, color: x['premium'] == true ? neonAmber : sub, size: 19),
+              ),
+            ),
+          ),
           NeonToggle(value: enabled, color: pc, onChanged: (v) => _toggleConfig(x, v)),
         ]),
         const SizedBox(height: 12),
@@ -1845,6 +1877,7 @@ class _DashboardState extends State<Dashboard> {
           if (tr.isNotEmpty) Pill(tr.toUpperCase(), accent2, ltr: true),
           if (sec.isNotEmpty && sec != 'none') Pill(sec.toUpperCase(), neonViolet, ltr: true),
           if ('${x['source']}' == 'default') const Pill('پیش‌فرض', neonAmber, icon: Icons.star_rounded),
+          if (x['premium'] == true) const Pill('ویژه', neonAmber, icon: Icons.workspace_premium_rounded),
           if (!enabled) const Pill('غیرفعال', neonOrange, icon: Icons.pause_circle_rounded),
         ]),
         const SizedBox(height: 12),
@@ -2135,6 +2168,330 @@ class _DashboardState extends State<Dashboard> {
     }
   }
 
+  // ----------------------------- تب پریمیوم -----------------------------
+  Future<void> _loadPremium() async {
+    if (_pBusy) return;
+    setState(() {
+      _pBusy = true;
+      _pErr = '';
+    });
+    try {
+      final codes = await widget.client.premiumCodes();
+      List<Map<String, dynamic>> acts = [];
+      try {
+        acts = await widget.client.premiumActivations();
+      } catch (_) {
+        acts = [];
+      }
+      if (!mounted) return;
+      setState(() {
+        _pcodes = codes;
+        _pacts = acts;
+        _pBusy = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _pBusy = false;
+        _pErr = '$e'.replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  void _psnack(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
+
+  Future<void> _createCodes({required bool unlimited}) async {
+    final count = int.tryParse(_pCount.text.trim()) ?? 0;
+    if (count < 1 || count > 50) {
+      _psnack('تعداد کد باید بین ۱ تا ۵۰ باشد');
+      return;
+    }
+    setState(() {
+      _pBusy = true;
+      _pErr = '';
+    });
+    try {
+      final codes = await widget.client.createPremiumCodes(
+        count: count,
+        days: unlimited ? 0 : (int.tryParse(_pDays.text.trim()) ?? 30),
+        maxUses: unlimited ? 0 : (int.tryParse(_pUses.text.trim()) ?? 1),
+        note: _pNote.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _pNew = codes;
+        _pBusy = false;
+      });
+      await _loadPremium();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _pBusy = false;
+        _pErr = '$e'.replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _toggleCode(String code, bool active) async {
+    try {
+      await widget.client.setPremiumCodeActive(code, active);
+      await _loadPremium();
+    } catch (e) {
+      _psnack('$e'.replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Future<void> _deleteCode(String code) async {
+    try {
+      await widget.client.deletePremiumCode(code);
+      await _loadPremium();
+    } catch (e) {
+      _psnack('$e'.replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Future<void> _setDevice(String device, bool on) async {
+    final d = device.trim();
+    if (d.isEmpty) {
+      _psnack('اول شناسه دستگاه را وارد کن');
+      return;
+    }
+    try {
+      await widget.client.setDevicePremium(d, on);
+      await _loadPremium();
+      _psnack(on ? 'دسترسی نامحدود فعال شد' : 'دسترسی نامحدود برداشته شد');
+    } catch (e) {
+      _psnack('$e'.replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Future<void> _toggleConfigPremium(Map x, bool v) async {
+    final old = x['premium'] == true;
+    setState(() => x['premium'] = v);
+    try {
+      await widget.client.setConfigPremium('${x['id']}', v);
+    } catch (e) {
+      if (mounted) setState(() => x['premium'] = old);
+      _psnack('$e'.replaceFirst('Exception: ', ''));
+      return;
+    }
+    _load();
+  }
+
+  Widget _pField(TextEditingController c, String hint, {bool number = false}) => TextField(
+        controller: c,
+        keyboardType: number ? TextInputType.number : TextInputType.text,
+        style: const TextStyle(fontSize: 13, color: Colors.white),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(color: sub, fontSize: 12),
+          isDense: true,
+          filled: true,
+          fillColor: const Color(0xFF0A1130),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: border)),
+        ),
+      );
+
+  Widget _codeRow(Map c) {
+    final code = '${c['code']}';
+    final days = (c['days'] as num?)?.toInt() ?? 0;
+    final uses = (c['uses'] as num?)?.toInt() ?? 0;
+    final max = (c['max_uses'] as num?)?.toInt() ?? 0;
+    final active = c['active'] != false;
+    final unlimited = days <= 0 || days >= 99999;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(code, textDirection: TextDirection.ltr, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, letterSpacing: 1.2)),
+            const SizedBox(height: 2),
+            Text(unlimited ? 'نامحدود' : '$days روز', style: const TextStyle(color: sub, fontSize: 11.5)),
+          ]),
+        ),
+        Pill('$uses / ${max <= 0 ? '∞' : '$max'}', max > 0 && uses >= max ? neonRed : accent2, icon: Icons.refresh_rounded),
+        const SizedBox(width: 4),
+        IconButton(
+          onPressed: () => _toggleCode(code, !active),
+          tooltip: active ? 'غیرفعال کردن' : 'فعال کردن',
+          icon: Icon(active ? Icons.check_circle_rounded : Icons.remove_circle_outline, color: active ? neonGreen : sub, size: 22),
+        ),
+        IconButton(
+          onPressed: () => _deleteCode(code),
+          tooltip: 'حذف کد',
+          icon: const Icon(Icons.delete_outline_rounded, color: neonRed, size: 20),
+        ),
+      ]),
+    );
+  }
+
+  Widget _actRow(Map a) {
+    final dev = '${a['device']}';
+    final unlim = a['unlimited'] == true;
+    final exp = '${a['expires_at'] ?? ''}';
+    final until = exp.length >= 10 ? exp.substring(0, 10) : exp;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(dev, maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: TextDirection.ltr, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+            const SizedBox(height: 2),
+            Text(unlim ? 'نامحدود (ادمین)' : 'تا $until', style: TextStyle(color: unlim ? neonGreen : sub, fontSize: 11.5)),
+          ]),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: unlim ? neonRed : neonGreen,
+            foregroundColor: const Color(0xFF0A1130),
+            minimumSize: const Size(0, 38),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+          ),
+          onPressed: () => _setDevice(dev, !unlim),
+          child: Text(unlim ? 'برداشتن' : 'نامحدود', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+        ),
+      ]),
+    );
+  }
+
+  Widget _premiumTab() {
+    return RefreshIndicator(
+      onRefresh: _loadPremium,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 28),
+        children: [
+          const SectionHeader('ساخت کد پریمیوم', Icons.workspace_premium_rounded, neonAmber,
+              hint: 'کد را به کاربر بده؛ با اولین فعال‌سازی روی دستگاه خودش ثبت می‌شود'),
+          const SizedBox(height: 8),
+          GlassCard(
+            radius: 24,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Expanded(child: _pField(_pCount, 'تعداد کد', number: true)),
+                const SizedBox(width: 8),
+                Expanded(child: _pField(_pDays, 'روز (۰ = نامحدود)', number: true)),
+                const SizedBox(width: 8),
+                Expanded(child: _pField(_pUses, 'دفعات (۰ = نامحدود)', number: true)),
+              ]),
+              const SizedBox(height: 8),
+              _pField(_pNote, 'یادداشت (مثلاً مشتری طلایی)'),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: neonAmber, foregroundColor: const Color(0xFF0A1130)),
+                    onPressed: _pBusy ? null : () => _createCodes(unlimited: false),
+                    child: const Text('ساخت کد'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: neonGreen, foregroundColor: const Color(0xFF0A1130)),
+                    onPressed: _pBusy ? null : () => _createCodes(unlimited: true),
+                    child: const Text('کد نامحدود'),
+                  ),
+                ),
+              ]),
+            ]),
+          ),
+          if (_pBusy) const Padding(padding: EdgeInsets.all(14), child: Center(child: CircularProgressIndicator(color: neonAmber))),
+          if (_pErr.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: GlassCard(
+                glow: neonRed,
+                child: Text(
+                  '$_pErr\nاگر جدول premium_codes پیدا نشد، از تب «دیتابیس» دکمهٔ «کپی SQL» را بزن و نسخهٔ جدید را در Supabase اجرا کن.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Color(0xFFFFB3C0), fontSize: 12.5, height: 1.7),
+                ),
+              ),
+            ),
+          if (_pNew.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            GlassCard(
+              glow: neonGreen,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Row(children: [
+                  Icon(Icons.check_circle_rounded, color: neonGreen, size: 20),
+                  SizedBox(width: 8),
+                  Text('کدهای تازه ساخته شد — بفرست‌شان:', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                ]),
+                const SizedBox(height: 10),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final c in _pNew)
+                    GestureDetector(
+                      onTap: () async {
+                        await Clipboard.setData(ClipboardData(text: c));
+                        _psnack('کپی شد: $c');
+                      },
+                      child: Pill(c, neonAmber, icon: Icons.copy_rounded, ltr: true),
+                    ),
+                ]),
+              ]),
+            ),
+          ],
+          const SizedBox(height: 14),
+          const SectionHeader('دسترسی نامحدودِ دستگاه', Icons.verified_user_rounded, neonGreen,
+              hint: 'برای ادمین و همکاران؛ بدون کد و بدون تاریخ انقضا'),
+          const SizedBox(height: 8),
+          GlassCard(
+            radius: 24,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _pField(_pDevice, 'شناسه دستگاه (device id)'),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: neonGreen, foregroundColor: const Color(0xFF0A1130)),
+                    onPressed: _pBusy ? null : () => _setDevice(_pDevice.text, true),
+                    child: const Text('نامحدود کردن'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: neonRed,
+                      side: BorderSide(color: neonRed.withOpacity(0.6)),
+                      minimumSize: const Size(0, 48),
+                    ),
+                    onPressed: _pBusy ? null : () => _setDevice(_pDevice.text, false),
+                    child: const Text('برداشتن'),
+                  ),
+                ),
+              ]),
+            ]),
+          ),
+          const SizedBox(height: 14),
+          SectionHeader('کدها (${_pcodes.length})', Icons.vpn_key_rounded, accent2),
+          const SizedBox(height: 8),
+          GlassCard(
+            radius: 24,
+            child: _pcodes.isEmpty
+                ? const Padding(padding: EdgeInsets.all(10), child: Text('کدی ساخته نشده است', style: TextStyle(color: sub, fontSize: 12.5)))
+                : Column(children: [for (final c in _pcodes) _codeRow(c)]),
+          ),
+          const SizedBox(height: 14),
+          SectionHeader('دستگاه‌های فعال (${_pacts.length})', Icons.phone_iphone_rounded, neonPink,
+              hint: 'هر دستگاه یک ردیف؛ نامحدود یا تا تاریخ انقضا'),
+          const SizedBox(height: 8),
+          GlassCard(
+            radius: 24,
+            child: _pacts.isEmpty
+                ? const Padding(padding: EdgeInsets.all(10), child: Text('هنوز دستگاهی پریمیوم نکرده', style: TextStyle(color: sub, fontSize: 12.5)))
+                : Column(children: [for (final a in _pacts) _actRow(a)]),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -2147,7 +2504,7 @@ class _DashboardState extends State<Dashboard> {
           child: Column(children: [
             _header(),
             Expanded(
-              child: IndexedStack(index: _tab, children: [_dbOk ? _statsTab() : _needDb(), _dbOk ? _usersTab() : _needDb(), _dbOk ? _configsTab() : _needDb(), const DbTab(), _dbOk ? LogsTab(client: widget.client) : _needDb()]),
+              child: IndexedStack(index: _tab, children: [_dbOk ? _statsTab() : _needDb(), _dbOk ? _usersTab() : _needDb(), _dbOk ? _configsTab() : _needDb(), const DbTab(), _dbOk ? LogsTab(client: widget.client) : _needDb(), _dbOk ? _premiumTab() : _needDb()]),
             ),
           ]),
         ),

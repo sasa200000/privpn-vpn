@@ -138,6 +138,7 @@ class Api {
         'transport': '${e['transport'] ?? ''}',
         'country': '${e['country'] ?? ''}',
         'code': '${e['code'] ?? ''}',
+        'premium': e['premium'] == true,
       };
 
   static Future<Map<String, dynamic>?> fetchConfig({String? id}) async {
@@ -152,7 +153,7 @@ class Api {
     return l.first;
   }
 
-  static const String _cols = 'configs?select=id,name,quota_gb,expires,link,protocol,transport,country,code&enabled=eq.true&order=created_at.asc&limit=500';
+  static const String _cols = 'configs?select=id,name,quota_gb,expires,link,protocol,transport,country,code,premium&enabled=eq.true&order=created_at.asc&limit=500';
 
   // country/code عمداً در امضا نیست: fillGeo آن را روی لیست محلی پر می‌کند و اگر در امضا بود
   // هر ۳ ثانیه لیست ریست و دوباره پر می‌شد (چشمک و ناپدید شدن موقت کانفیگ‌ها)
@@ -393,6 +394,35 @@ class Api {
       return r == null ? '' : '$r'.trim();
     } catch (_) {
       return '';
+    }
+  }
+
+  // ---------------- پریمیوم ----------------
+  /// وضعیت پریمیوم این دستگاه را از سرور می‌خواند (بی‌صدا؛ خطا نادیده گرفته می‌شود)
+  static Future<void> refreshPremium() async {
+    try {
+      final r = await _sb('POST', 'rpc/privpn_premium_status', body: {'p_device': Store.deviceId}, timeout: 10);
+      if (r is Map) {
+        final on = r['active'] == true;
+        await Store.setPremium(on, on ? '${r['expires_at'] ?? ''}' : '');
+      }
+    } catch (_) {}
+  }
+
+  /// فعال‌سازی کد پریمیوم روی همین دستگاه
+  static Future<Map<String, dynamic>> activatePremium(String code) async {
+    final c = code.trim();
+    if (c.isEmpty) return {'ok': false, 'error': 'کد فعال‌سازی را وارد کن'};
+    try {
+      final r = await _sb('POST', 'rpc/privpn_activate', body: {'p_code': c, 'p_device': Store.deviceId}, timeout: 25);
+      if (r is Map) {
+        final m = r.cast<String, dynamic>();
+        if (m['ok'] == true) await Store.setPremium(true, '${m['expires_at'] ?? ''}');
+        return m;
+      }
+      return {'ok': false, 'error': 'پاسخ نامعتبر از سرور'};
+    } catch (e) {
+      return {'ok': false, 'error': _short(e)};
     }
   }
 

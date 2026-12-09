@@ -48,6 +48,18 @@ class Store {
   static final ValueNotifier<bool> lite = ValueNotifier(true);
   static final ValueNotifier<List<Map<String, dynamic>>> configs = ValueNotifier([]);
 
+  // ---- پریمیوم ----
+  // وضعیت از سرور (کد فعال‌سازی) خوانده می‌شود و فقط روی همین دستگاه ذخیره می‌شود
+  static final ValueNotifier<bool> premium = ValueNotifier(false);
+  static final ValueNotifier<String> premiumUntil = ValueNotifier('');
+  static bool get isPremium => premium.value;
+  static Future<void> setPremium(bool on, String until) async {
+    premium.value = on;
+    premiumUntil.value = until;
+    await _p.setBool('premium_on', on);
+    await _p.setString('premium_until', until);
+  }
+
   /// فقط در اولین اجرا true است (تا پایان همان اجرا ثابت می‌ماند) — افکت‌ها و راهنمای ورود فقط یک‌بار
   static bool firstRun = false;
   static bool get introSeen => _p.getBool('introSeen') ?? false;
@@ -115,6 +127,8 @@ class Store {
         await _p.setInt('st_reset_at', now);
       }
     }
+    premium.value = _p.getBool('premium_on') ?? false;
+    premiumUntil.value = _p.getString('premium_until') ?? '';
     firstRun = !(_p.getBool('introSeen') ?? false);
     // کلید جدید lite3: مقدار قدیمی (lite2) نادیده گرفته می‌شود تا همه‌ی دستگاه‌ها یک‌بار با «روشن» شروع کنند
     lite.value = _p.getBool('lite3') ?? true;

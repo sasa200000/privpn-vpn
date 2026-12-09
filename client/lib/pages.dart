@@ -605,8 +605,12 @@ class _HomePageState extends State<HomePage> {
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   TourTarget('home.menu', ProfileButton(onTap: widget.openSettings)),
                   TourTarget('home.premium', IconButton(
-                    onPressed: () => snack(context, 'نسخه پریمیوم به‌زودی'),
-                    icon: const Icon(Icons.workspace_premium_rounded, color: Color(0xFFFFC53D), size: 26),
+                    onPressed: () => openPremiumSheet(context),
+                    icon: Icon(
+                      Icons.workspace_premium_rounded,
+                      color: Store.premium.value ? const Color(0xFFFFC53D) : const Color(0xFFFFC53D).withOpacity(0.55),
+                      size: 26,
+                    ),
                   )),
                   const Spacer(),
                   Padding(
@@ -1145,6 +1149,187 @@ Future<void> showLocationsSheet(BuildContext context, int tab) => showModalBotto
       ),
     );
 
+// ---------------------------------------------------------------------------//
+//  پریمیوم: فعال‌سازی کد، وضعیت اشتراک، و لیست لوکیشن‌های ویژه
+// ---------------------------------------------------------------------------
+String _prettyDate(String iso) {
+  try {
+    final d = DateTime.parse(iso).toLocal();
+    const m = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+    return '${d.day} ${m[d.month - 1]} ${d.year}';
+  } catch (_) {
+    return iso.length > 10 ? iso.substring(0, 10) : iso;
+  }
+}
+
+/// صفحهٔ پریمیوم به‌صورت شیت پایینی (از دکمهٔ تاج طلایی یا روی لوکیشن قفل‌شده)
+void openPremiumSheet(BuildContext context) {
+  final p = P.of(context);
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (ctx) => Container(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.88),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 26),
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        border: Border.all(color: p.border.withOpacity(0.3)),
+      ),
+      child: const SingleChildScrollView(child: PremiumPanel()),
+    ),
+  );
+}
+
+class PremiumPanel extends StatefulWidget {
+  const PremiumPanel({super.key});
+
+  @override
+  State<PremiumPanel> createState() => _PremiumPanelState();
+}
+
+class _PremiumPanelState extends State<PremiumPanel> {
+  final TextEditingController _ctl = TextEditingController();
+  bool _busy = false;
+  String _err = '';
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _activate() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _err = '';
+    });
+    final r = await Api.activatePremium(_ctl.text);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _err = r['ok'] == true ? '' : '${r['error'] ?? 'کد نامعتبر است'}';
+    });
+    if (r['ok'] == true) {
+      _ctl.clear();
+      await Api.refreshPremium();
+      if (mounted) snack(context, 'پریمیوم فعال شد ✔');
+    }
+  }
+
+  Widget _feature(P p, IconData ic, String title, String sub) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(children: [
+          Container(width: 34, height: 34, decoration: BoxDecoration(shape: BoxShape.circle, color: p.accent.withOpacity(0.14)), child: Icon(ic, color: p.accent2, size: 18)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: TextStyle(color: p.text, fontSize: 13.5, fontWeight: FontWeight.w700)),
+              Text(sub, style: TextStyle(color: p.sub, fontSize: 11.5)),
+            ]),
+          ),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final p = P.of(context);
+    return ValueListenableBuilder<bool>(
+      valueListenable: Store.premium,
+      builder: (context, on, _) {
+        final until = Store.premiumUntil.value;
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Container(
+                width: 54,
+                height: 54,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0xFF2A1F5E), border: Border.all(color: _kPurple.withOpacity(0.7))),
+                child: Icon(on ? Icons.workspace_premium_rounded : Icons.lock_rounded, color: on ? const Color(0xFFFFC53D) : const Color(0xFFC9B8FF), size: 28),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Premium', style: TextStyle(color: p.text, fontSize: 20, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 3),
+                  Text(on ? 'فعال — دسترسی به لوکیشن‌های ویژه' : 'لوکیشن‌های ویژه را با کد فعال کن',
+                      style: TextStyle(color: p.sub, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                ]),
+              ),
+            ]),
+            const SizedBox(height: 16),
+            if (on)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  color: const Color(0xFF29E07F).withOpacity(0.12),
+                  border: Border.all(color: const Color(0xFF29E07F).withOpacity(0.4)),
+                ),
+                child: Row(children: [
+                  const Icon(Icons.check_circle_rounded, color: Color(0xFF29E07F), size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(until.isEmpty ? 'پریمیوم فعال است' : 'تا ${_prettyDate(until)} فعال است',
+                        style: TextStyle(color: p.text, fontSize: 13, fontWeight: FontWeight.w700)),
+                  ),
+                ]),
+              )
+            else ...[
+              Container(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: p.bg, border: Border.all(color: p.border)),
+                child: TextField(
+                  controller: _ctl,
+                  textDirection: TextDirection.ltr,
+                  textAlign: TextAlign.center,
+                  onSubmitted: (_) => _activate(),
+                  style: TextStyle(color: p.text, fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: 1.5),
+                  decoration: InputDecoration(
+                    hintText: 'XXXXX-XXXXX',
+                    hintStyle: TextStyle(color: p.sub.withOpacity(0.5), letterSpacing: 2),
+                    isDense: true,
+                    border: InputBorder.none,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (_err.isNotEmpty) ...[
+                Text(_err, textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent, fontSize: 12.5)),
+                const SizedBox(height: 8),
+              ],
+              SizedBox(
+                height: 48,
+                child: FilledButton(
+                  onPressed: _busy ? null : _activate,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFFFC53D),
+                    foregroundColor: const Color(0xFF2A1F5E),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  child: _busy
+                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: Color(0xFF2A1F5E)))
+                      : const Text('فعال‌سازی', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            _feature(p, Icons.lock_rounded, 'لوکیشن‌های ویژه', 'سرورهای پریمیوم برای شما باز می‌شوند'),
+            _feature(p, Icons.bolt_rounded, 'اولویت اتصال', 'مسیر سریع‌تر در ساعات شلوغ'),
+            _feature(p, Icons.workspace_premium_rounded, 'بدون محدودیت', 'بدون اخطار سقف مصرف'),
+            const SizedBox(height: 6),
+            Text('کد را از پشتیبانی بگیر؛ هر کد روی یک دستگاه فعال می‌شود.',
+                textAlign: TextAlign.center, style: TextStyle(color: p.sub, fontSize: 11.5)),
+          ]),
+        );
+      },
+    );
+  }
+}
+
 class LocationsPage extends StatefulWidget {
   final int initialTab;
   final bool sheet;
@@ -1313,6 +1498,18 @@ class _LocationsPageState extends State<LocationsPage> {
   }
 
   Future<void> _choose(String id, String label, {bool connect = false}) async {
+    // لوکیشن ویژه بدون پریمیوم: صفحهٔ فعال‌سازی باز می‌شود و اتصال انجام نمی‌شود
+    if (connect && id.isNotEmpty && !Store.premium.value) {
+      for (final c in Store.configs.value) {
+        if ('${c['id']}' == id && c['premium'] == true) {
+          if (mounted) {
+            openPremiumSheet(context);
+            snack(context, 'این لوکیشن ویژه است؛ اول پریمیوم را فعال کن');
+          }
+          return;
+        }
+      }
+    }
     await Store.setServerId(id);
     Store.applySelection();
     if (!mounted) return;
@@ -1602,12 +1799,12 @@ class _LocationsPageState extends State<LocationsPage> {
         ]),
       );
 
-  Widget _label(P p) => Padding(
+  Widget _label(P p, {String title = 'همه‌ی لوکیشن‌ها'}) => Padding(
         padding: const EdgeInsets.fromLTRB(22, 18, 22, 6),
         child: Directionality(
           textDirection: TextDirection.rtl,
           child: Row(children: [
-            Text('همه‌ی لوکیشن‌ها', style: TextStyle(color: p.sub, fontSize: 13.5, fontWeight: FontWeight.w700)),
+            Text(title, style: TextStyle(color: p.sub, fontSize: 13.5, fontWeight: FontWeight.w700)),
             const Spacer(),
             Text('پینگ', style: TextStyle(color: p.sub, fontSize: 13.5, fontWeight: FontWeight.w700)),
           ]),
@@ -1713,10 +1910,17 @@ class _LocationsPageState extends State<LocationsPage> {
     final timedOut = v != null && !Api.validPing(v);
     final fav = _favs.contains(id);
     final sel = sid == id;
+    final locked = c['premium'] == true && !Store.premium.value;
     return _rowShell(
       p,
       selected: sel,
-      onTap: () => _choose(id, cfgTitle(c)),
+      onTap: () {
+        if (locked) {
+          openPremiumSheet(context);
+        } else {
+          _choose(id, cfgTitle(c));
+        }
+      },
       onLong: () {
         _toggleFav(id);
         snack(context, fav ? 'از علاقه‌مندی‌ها حذف شد' : 'به علاقه‌مندی‌ها اضافه شد');
@@ -1729,6 +1933,7 @@ class _LocationsPageState extends State<LocationsPage> {
           Expanded(
             child: Row(children: [
               Flexible(child: Text(cfgTitle(c), overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text, fontSize: 17, fontWeight: FontWeight.w700))),
+              if (locked) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.lock_rounded, color: Color(0xFFFFC53D), size: 15)),
               if (fav) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.star_rounded, color: Colors.amber, size: 16)),
             ]),
           ),
@@ -1750,33 +1955,17 @@ class _LocationsPageState extends State<LocationsPage> {
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8), child: _pingText(p, id)),
           ),
           if (sel) Icon(Icons.check_rounded, color: p.accent2, size: 24),
-          _goBtn(p, () => _choose(id, cfgTitle(c), connect: true)),
+          _goBtn(p, () {
+            if (locked) {
+              openPremiumSheet(context);
+            } else {
+              _choose(id, cfgTitle(c), connect: true);
+            }
+          }),
         ]),
       ),
     );
   }
-
-  Widget _premiumSoon(P p) => Container(
-        margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 34),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(26),
-          gradient: LinearGradient(colors: [p.card.withOpacity(0.95), p.bg.withOpacity(0.9)]),
-          border: Border.all(color: p.border.withOpacity(0.7)),
-        ),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            width: 74,
-            height: 74,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0xFF2A1F5E), border: Border.all(color: _kPurple.withOpacity(0.7))),
-            child: const Icon(Icons.lock_rounded, color: Color(0xFFC9B8FF), size: 38),
-          ),
-          const SizedBox(height: 16),
-          Text('Premium', style: TextStyle(color: p.text, fontSize: 21, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 8),
-          Text('به زودی می‌آید', style: TextStyle(color: p.sub, fontSize: 15, fontWeight: FontWeight.w600)),
-        ]),
-      );
 
   Widget _empty(P p, String text) => Padding(
         padding: const EdgeInsets.all(30),
@@ -1802,7 +1991,14 @@ class _LocationsPageState extends State<LocationsPage> {
                     final sid = Store.serverId;
                     final children = <Widget>[];
                     if (_tab == 'premium') {
-                      children.add(_premiumSoon(p));
+                      children.add(const PremiumPanel());
+                      final prem = [for (final c in list) if (c['premium'] == true) c];
+                      children.add(_label(p, title: 'لوکیشن‌های ویژه'));
+                      if (prem.isEmpty) {
+                        children.add(_empty(p, 'هنوز لوکیشن ویژه‌ای ثبت نشده'));
+                      } else {
+                        for (final c in prem) children.add(_cfgRow(p, c, sid));
+                      }
                     } else if (list.isEmpty) {
                       children.add(_empty(p, 'کانفیگی وجود ندارد؛ بکش پایین تا به‌روز شود'));
                     } else {
