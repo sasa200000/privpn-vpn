@@ -1755,13 +1755,14 @@ select 'premium ready' as premium_status;
 alter table public.cores add column if not exists premium boolean not null default false;
 
 insert into public.cores (id, name, kind, schemes, version, note, sort_order, premium) values
-  ('warp',   'Cloudflare WARP', 'singbox', 'warp',   'latest', 'Cloudflare WARP روی WireGuard — ویژه', 80, true),
-  ('proton', 'ProtonVPN',       'singbox', 'proton', 'latest', 'ProtonVPN روی WireGuard (با کانفیگ اکانت Proton) — ویژه', 90, true)
+  ('warp',   'Cloudflare WARP', 'singbox', 'warp',   'latest', 'Cloudflare WARP روی WireGuard', 80, false),
+  ('proton', 'ProtonVPN',       'singbox', 'proton', 'latest', 'ProtonVPN روی WireGuard (با کانفیگ اکانت Proton)', 90, false)
 on conflict (id) do update set
   name = excluded.name, kind = excluded.kind, schemes = excluded.schemes,
-  note = excluded.note, premium = true;
+  note = excluded.note, premium = excluded.premium;
 
-update public.cores set premium = true where id in ('singbox', 'wireguard', 'hysteria2', 'tuic');
+-- پریمیومِ موتورها خاموش است (فقط لوکیشن‌ها/کدها پریمیوم می‌مانند)
+update public.cores set premium = false;
 
 drop function if exists public.get_public_cores();
 create or replace function public.get_public_cores()
