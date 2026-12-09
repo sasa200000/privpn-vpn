@@ -1356,14 +1356,14 @@ class _LocationsPageState extends State<LocationsPage> {
                 ),
               ),
               const SizedBox(height: 12),
-              Text('لینک یا لینک‌های کانفیگ (vless, vmess, trojan, ss, hysteria, hy2, tuic, wireguard) یا آدرس اشتراک را پیست کنید:', style: TextStyle(color: p.sub, fontSize: 12)),
+              Text('لینک یا لینک‌های کانفیگ (vless, vmess, trojan, ss, hy2, tuic, wireguard, warp, proton) یا آدرس اشتراک را پیست کنید:', style: TextStyle(color: p.sub, fontSize: 12)),
               const SizedBox(height: 6),
               TextField(
                 controller: ctl,
                 maxLines: edit == null ? 5 : 3,
                 style: TextStyle(color: p.text, fontSize: 12),
                 decoration: InputDecoration(
-                  hintText: 'vless://... vmess://... hy2://... tuic://... wireguard://...',
+                  hintText: 'vless://... hy2://... wireguard://... warp://... proton://...',
                   hintStyle: TextStyle(color: p.sub.withOpacity(0.5)),
                   filled: true,
                   fillColor: p.bg,

@@ -11,7 +11,7 @@ import 'store.dart';
 import 'xray_config.dart';
 
 final RegExp _linkRe = RegExp(
-  r'''(?<![A-Za-z0-9])(?:vless|vmess|trojan|ss|hysteria2|hy2|hysteria|hy|tuic|wireguard|wg|awg|amneziawg)://[^\s"'<>]+''',
+  r'''(?<![A-Za-z0-9])(?:vless|vmess|trojan|ss|hysteria2|hy2|hysteria|hy|tuic|wireguard|wg|awg|amneziawg|warp|proton)://[^\s"'<>]+''',
   caseSensitive: false,
 );
 
