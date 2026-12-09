@@ -72,7 +72,6 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
 
     _hardStop = Timer(_maxTotal, _finish);
     unawaited(_run());
-    unawaited(Api.refreshPremium());
   }
 
   @override

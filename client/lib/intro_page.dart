@@ -641,7 +641,7 @@ const List<_TourStep> _kSteps = [
   _TourStep(null, 0, '', Icons.favorite_rounded, 'سلام! من میمی‌ام', 'راهنمای PRIVPN VPN هستم. یه دور کامل خونه و Firefox رو باهم می‌چرخیم؛ دونه‌دونه و به ترتیب!', mood: CatMood.happy),
   // ── خانه ──
   _TourStep('home.menu', 0, 'خانه', Icons.person_rounded, 'پروفایل', 'از این دکمه‌ی بالا سمت راست، اسمت رو می‌بینی و وارد تنظیمات میشی.'),
-  _TourStep('home.premium', 0, 'خانه', Icons.workspace_premium_rounded, 'پریمیوم', 'این تاج طلایی درِ نسخه‌ی پریمیومه؛ بزن و کدت را فعال کن!', mood: CatMood.happy),
+  _TourStep('home.premium', 0, 'خانه', Icons.workspace_premium_rounded, 'پریمیوم', 'این تاج طلایی نسخه‌ی پریمیومه؛ به‌زودی میاد!', mood: CatMood.happy),
   _TourStep('home.status', 0, 'خانه', Icons.wifi_tethering_rounded, 'وضعیت اتصال', 'این برچسب میگه آماده‌ی اتصالی، در حال اتصالی یا وصل شدی. سبز یعنی امن و وصل!'),
   _TourStep('home.features', 0, 'خانه', Icons.lock_rounded, 'ویژگی‌ها', 'رمزنگاری امن، سرعت بالا و بدون محدودیت؛ سه قدرت اصلی PRIVPN.', mood: CatMood.happy),
   _TourStep('home.server', 0, 'خانه', Icons.storage_rounded, 'کارت کانفیگ و سرور', 'روی این کارت بزن تا کانفیگ یا لوکیشن مورد علاقه‌ات رو عوض کنی. کانفیگ نداری؟ لمسش کن تا دریافت بشه.'),

@@ -1,15 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'api.dart';
-import 'store.dart';
 
 class CoreDef {
   final String id, name, kind, version, note, template;
   final List<String> schemes;
   final bool builtin;
   final bool enabled;
-
-  /// موتور ویژه (پریمیوم): بدون اشتراک فعال استفاده نمی‌شود
-  final bool premium;
   const CoreDef({
     required this.id,
     required this.name,
@@ -20,7 +16,6 @@ class CoreDef {
     this.template = '',
     this.builtin = false,
     this.enabled = true,
-    this.premium = false,
   });
 
   String get engine {
@@ -44,7 +39,6 @@ class CoreDef {
         note: '${e['note'] ?? ''}',
         template: '${e['template'] ?? ''}',
         enabled: e['enabled'] != false,
-        premium: e['premium'] == true,
       );
 }
 
@@ -87,17 +81,6 @@ class Cores {
 
   static bool allows(String link) => forLink(link) != null;
 
-  /// دلیل عدم اجازه‌ی اتصال با این لینک؛ null یعنی مشکلی نیست.
-  /// 'core_disabled' = هسته/پروتکل غیرفعال است · 'premium_required' = موتور ویژه بدون اشتراک پریمیوم
-  static String? blockReason(String link) {
-    final c = forLink(link);
-    if (c == null) return 'core_disabled';
-    if (c.premium && !Store.isPremium) return 'premium_required';
-    return null;
-  }
-
-  /// موتورهای ویژه (پریمیوم) برای نمایش در صفحهٔ Premium
-  static List<CoreDef> get premiumOnes => [for (final c in all) if (c.premium) c];
 
   static String templateFor(String link) => forLink(link)?.template ?? '';
 

@@ -107,7 +107,6 @@ as $$
     ('configs', 'enabled',    'boolean',     'B:true'),
     ('configs', 'source',     'text',        'S:manual'),
     ('configs', 'created_at', 'timestamptz', 'X:now()'),
-    ('configs', 'premium',     'boolean',     'B:false'),
     -- ---------------- users ----------------
     ('users', 'id',                  'text',        null::text),
     ('users', 'platform',            'text',        'S:unknown'),
@@ -1576,154 +1575,18 @@ notify pgrst, 'reload schema';
 select * from public.privpn_health();
 
 -- =====================================================================
--- 13) پریمیوم (Premium) — کد فعال‌سازی + لوکیشن‌های ویژه + دسترسی نامحدود
---     اجرا: Supabase › SQL Editor › Paste › Run (idempotent، چند بار امن است)
---     بعد از اجرا: در اپ ادمین تب «پریمیوم»، و در اپ کاربر دکمهٔ تاج طلایی.
+-- 14) موتورهای جدید: Cloudflare WARP و ProtonVPN (رایگان — بدون پریمیوم)
+--     اجرا: یک‌بار در Supabase › SQL Editor (idempotent، چند بار امن است)
+--     فرمت لینک:  warp://PRIVATEKEY@engage.cloudflareclient.com:2408#name
+--                 proton://PRIVATEKEY@HOST:PORT?publickey=PEER#name
 -- =====================================================================
-alter table public.configs add column if not exists premium boolean not null default false;
-
-create table if not exists public.premium_codes (
-  code        text primary key,
-  days        integer     not null default 30,   -- 0 یا >=99999 یعنی «نامحدود»
-  max_uses    integer     not null default 1,    -- 0 یعنی بی‌نهایت بار
-  uses        integer     not null default 0,
-  note        text        not null default '',
-  active      boolean     not null default true,
-  created_at  timestamptz not null default now()
-);
-
-create table if not exists public.premium_activations (
-  device       text primary key,
-  code         text        not null default '',
-  unlimited    boolean     not null default false,
-  activated_at timestamptz not null default now(),
-  expires_at   timestamptz not null default now()
-);
-
-alter table public.premium_codes       enable row level security;
-alter table public.premium_activations enable row level security;
-revoke all on public.premium_codes, public.premium_activations from public, anon, authenticated;
-grant all on public.premium_codes, public.premium_activations to service_role;
-
--- فعال‌سازی یک کد روی یک دستگاه؛ کد قبلاً مصرف‌شده رد می‌شود
-create or replace function public.privpn_activate(p_code text, p_device text)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $fn$
-declare
-  v_code   text := upper(btrim(coalesce(p_code, '')));
-  v_device text := btrim(coalesce(p_device, ''));
-  c        public.premium_codes%rowtype;
-  a        public.premium_activations%rowtype;
-  v_unlim  boolean;
-  v_days   integer;
-  v_exp    timestamptz;
-begin
-  if v_code = '' or v_device = '' or length(v_device) > 128 then
-    return jsonb_build_object('ok', false, 'error', 'کد یا شناسه دستگاه نادرست است');
-  end if;
-
-  select * into c from public.premium_codes where code = v_code and active;
-  if not found then
-    return jsonb_build_object('ok', false, 'error', 'کد نامعتبر یا غیرفعال است');
-  end if;
-  if c.max_uses > 0 and c.uses >= c.max_uses then
-    return jsonb_build_object('ok', false, 'error', 'این کد قبلاً استفاده شده است');
-  end if;
-
-  v_unlim := (c.days <= 0 or c.days >= 99999);
-  v_days  := case when v_unlim then 36500 else c.days end;
-
-  select * into a from public.premium_activations where device = v_device;
-  if found then
-    v_exp := case when a.unlimited then a.expires_at
-                  else greatest(a.expires_at, now()) + make_interval(days => v_days) end;
-    update public.premium_activations
-       set code         = v_code,
-           unlimited    = a.unlimited or v_unlim,
-           expires_at   = v_exp,
-           activated_at = now()
-     where device = v_device;
-  else
-    insert into public.premium_activations (device, code, unlimited, expires_at)
-    values (v_device, v_code, v_unlim, now() + make_interval(days => v_days));
-  end if;
-
-  update public.premium_codes set uses = uses + 1 where code = v_code;
-
-  select * into a from public.premium_activations where device = v_device;
-  return jsonb_build_object('ok', true,
-                            'active', (a.unlimited or a.expires_at > now()),
-                            'unlimited', a.unlimited,
-                            'expires_at', a.expires_at);
-end $fn$;
-
--- وضعیت پریمیوم یک دستگاه (بدون نیاز به کد؛ فقط خواندن)
-create or replace function public.privpn_premium_status(p_device text)
-returns jsonb
-language sql
-security definer
-set search_path = public
-as $fn$
-  select coalesce(
-    (select jsonb_build_object('ok', true,
-                                'active', (unlimited or expires_at > now()),
-                                'unlimited', unlimited,
-                                'expires_at', expires_at)
-       from public.premium_activations
-      where device = btrim(coalesce(p_device, ''))),
-    jsonb_build_object('ok', true, 'active', false, 'unlimited', false, 'expires_at', null)
-  );
-$fn$;
-
-revoke all on function public.privpn_activate(text, text) from public;
-grant execute on function public.privpn_activate(text, text) to anon, authenticated, service_role;
-
-revoke all on function public.privpn_premium_status(text) from public;
-grant execute on function public.privpn_premium_status(text) to anon, authenticated, service_role;
-
--- اطمینان از اینکه PostgREST توابع تازه را ببیند
-notify pgrst, 'reload schema';
-
-select 'premium ready' as premium_status;
-
--- =====================================================================
--- 14) موتورهای ویژه (Premium Engines) — WARP / Proton / WireGuard / Hysteria2 / TUIC
---     اجرا: یک‌بار در Supabase › SQL Editor (idempotent)
--- =====================================================================
-alter table public.cores add column if not exists premium boolean not null default false;
-
-insert into public.cores (id, name, kind, schemes, version, note, sort_order, premium) values
-  ('warp',   'Cloudflare WARP', 'singbox', 'warp',   'latest', 'Cloudflare WARP روی WireGuard', 80, false),
-  ('proton', 'ProtonVPN',       'singbox', 'proton', 'latest', 'ProtonVPN روی WireGuard (با کانفیگ اکانت Proton)', 90, false)
+insert into public.cores (id, name, kind, schemes, version, note, sort_order) values
+  ('warp',   'Cloudflare WARP', 'singbox', 'warp',   'latest', 'Cloudflare WARP روی WireGuard', 80),
+  ('proton', 'ProtonVPN',       'singbox', 'proton', 'latest', 'ProtonVPN روی WireGuard (با کانفیگ اکانت Proton)', 90)
 on conflict (id) do update set
-  name = excluded.name, kind = excluded.kind, schemes = excluded.schemes,
-  note = excluded.note, premium = excluded.premium;
+  name = excluded.name, kind = excluded.kind, schemes = excluded.schemes, note = excluded.note;
 
--- پریمیومِ موتورها خاموش است (فقط لوکیشن‌ها/کدها پریمیوم می‌مانند)
-update public.cores set premium = false;
-
-drop function if exists public.get_public_cores();
-create or replace function public.get_public_cores()
-returns table(id text, name text, kind text, schemes text, enabled boolean, version text, note text, template text, sort_order integer, premium boolean)
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select c.id::text, coalesce(c.name::text, ''), coalesce(c.kind::text, 'custom'), coalesce(c.schemes::text, ''),
-         coalesce(c.enabled, true), coalesce(c.version::text, ''), coalesce(c.note::text, ''), coalesce(c.template::text, ''),
-         coalesce(c.sort_order, 100)::integer, coalesce(c.premium, false)
-    from public.cores c
-   order by c.sort_order asc, c.created_at asc
-   limit 100;
-$$;
-
-revoke all on function public.get_public_cores() from public;
-grant execute on function public.get_public_cores() to anon, authenticated, service_role;
-
+-- اطمینان از اینکه PostgREST ردیف‌های تازه را ببیند
 notify pgrst, 'reload schema';
 
 select 'engines ready' as engines_status;
@@ -1831,7 +1694,6 @@ class Client {
           if (body != null && body.containsKey('note')) 'note': '${body['note']}',
           if (body != null && body.containsKey('template')) 'template': '${body['template']}',
           if (body != null && body.containsKey('sort')) 'sort_order': _n(body['sort']).toInt(),
-          if (body != null && body.containsKey('premium')) 'premium': body['premium'] == true,
         };
         if (patch.isNotEmpty) await _rest('PATCH', 'cores?id=eq.$cid', body: patch);
         return {'ok': true};
@@ -1859,7 +1721,6 @@ class Client {
               'kind': '${c['kind'] ?? 'custom'}',
               'schemes': '${c['schemes'] ?? ''}',
               'enabled': c['enabled'] != false,
-              'premium': c['premium'] == true,
               'version': '${c['version'] ?? ''}',
               'note': '${c['note'] ?? ''}',
               'template': '${c['template'] ?? ''}',
@@ -1884,7 +1745,6 @@ class Client {
           'note': '${b['note'] ?? ''}',
           'template': '${b['template'] ?? ''}',
           'sort_order': _n(b['sort'] ?? 100).toInt(),
-          'premium': b['premium'] == true,
         },
         extra: {'prefer': 'resolution=merge-duplicates,return=minimal'});
     return {'ok': true, 'id': id};
@@ -1903,63 +1763,6 @@ class Client {
       throw Exception('حذف انجام نشد؛ کلید اپ ادمین باید service_role / secret باشد و SQL جدید (beta14) اجرا شده باشد');
     }
   }
-
-  // ---------------- پریمیوم: کد فعال‌سازی، دسترسی نامحدود، لوکیشن ویژه ----------------
-  Future<List<Map<String, dynamic>>> premiumCodes() =>
-      _all('premium_codes', 'code,days,max_uses,uses,note,active,created_at', order: 'created_at.desc', maxPages: 1);
-
-  Future<List<Map<String, dynamic>>> premiumActivations() =>
-      _all('premium_activations', 'device,code,unlimited,activated_at,expires_at', order: 'activated_at.desc', maxPages: 1);
-
-  static String _randCode() {
-    const ch = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    final r = Random.secure();
-    final b = StringBuffer();
-    for (var i = 0; i < 10; i++) {
-      if (i == 5) b.write('-');
-      b.write(ch[r.nextInt(ch.length)]);
-    }
-    return b.toString();
-  }
-
-  /// ساخت گروهی کد. days<=0 یا >=99999 یعنی «نامحدود»؛ maxUses=0 یعنی بی‌نهایت بار
-  Future<List<String>> createPremiumCodes({int count = 5, int days = 30, int maxUses = 1, String note = ''}) async {
-    final out = <String>[];
-    for (var i = 0; i < count; i++) {
-      final code = _randCode();
-      await _rest('POST', 'premium_codes',
-          body: {'code': code, 'days': days, 'max_uses': maxUses, 'note': note},
-          extra: {'prefer': 'return=minimal'});
-      out.add(code);
-    }
-    return out;
-  }
-
-  Future<void> setPremiumCodeActive(String code, bool active) => _rest('PATCH', 'premium_codes?code=eq.${Uri.encodeComponent(code)}',
-      body: {'active': active}, extra: {'prefer': 'return=minimal'});
-
-  Future<void> deletePremiumCode(String code) =>
-      _rest('DELETE', 'premium_codes?code=eq.${Uri.encodeComponent(code)}', extra: {'prefer': 'return=minimal'});
-
-  /// دسترسی نامحدودِ یک دستگاه (برای ادمین/همکاران). on=false یعنی برداشتن پریمیوم دستگاه
-  Future<void> setDevicePremium(String device, bool on) async {
-    final d = device.trim();
-    if (d.isEmpty) throw Exception('شناسه دستگاه خالی است');
-    final until = DateTime.now().toUtc().add(const Duration(days: 36500)).toIso8601String();
-    if (on) {
-      await _rest('POST', 'premium_activations?on_conflict=device',
-          body: {'device': d, 'code': 'ADMIN', 'unlimited': true, 'expires_at': until},
-          extra: {'prefer': 'return=representation'});
-    } else {
-      await _rest('PATCH', 'premium_activations?device=eq.${Uri.encodeComponent(d)}',
-          body: {'unlimited': false, 'code': '', 'expires_at': DateTime.now().toUtc().toIso8601String()},
-          extra: {'prefer': 'return=minimal'});
-    }
-  }
-
-  /// علامت‌گذاری یک لوکیشن به‌عنوان ویژه (پریمیوم)؛ فقط کاربران فعال می‌توانند وصل شوند
-  Future<void> setConfigPremium(String id, bool on) => _rest('PATCH', 'configs?id=eq.${Uri.encodeComponent(id)}',
-      body: {'premium': on}, extra: {'prefer': 'return=minimal'});
 
   // ---- لاگ خطاهای اپ کاربر (جدول error_logs) ----
   Future<List<dynamic>> _logs() async {
@@ -2123,7 +1926,6 @@ class Client {
         'quotaGb': _n(c['quota_gb']),
         'expires': '${c['expires'] ?? ''}',
         'enabled': c['enabled'] != false,
-        'premium': c['premium'] == true,
         'users': e[0],
         'online': e[1],
       };
@@ -2259,7 +2061,6 @@ class Client {
     if (b.containsKey('quotaGb')) p['quota_gb'] = _n(b['quotaGb']);
     if (b.containsKey('expires')) p['expires'] = '${b['expires']}';
     if (b.containsKey('enabled')) p['enabled'] = b['enabled'] == true;
-    if (b.containsKey('premium')) p['premium'] = b['premium'] == true;
     if (b['link'] != null) {
       final d = describeLink('${b['link']}');
       if (d != null) {
@@ -2711,7 +2512,7 @@ class Client {
 
   // ───────────── بکاپ و بازگردانی ─────────────
   static const _cols = {
-    'configs': ['id', 'name', 'link', 'protocol', 'transport', 'security', 'country', 'code', 'quota_gb', 'expires', 'enabled', 'premium', 'source', 'created_at'],
+    'configs': ['id', 'name', 'link', 'protocol', 'transport', 'security', 'country', 'code', 'quota_gb', 'expires', 'enabled', 'source', 'created_at'],
     'users': ['id', 'platform', 'first_seen', 'last_seen', 'connections', 'up', 'down', 'seconds', 'connected', 'last_protocol', 'last_country', 'config_id', 'open_session', 'last_closed_session'],
     'events': ['t', 'type', 'device_id', 'protocol', 'transport', 'country', 'up', 'down', 'seconds'],
   };

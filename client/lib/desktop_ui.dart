@@ -150,7 +150,7 @@ class _DesktopHomeState extends State<DesktopHome> with SingleTickerProviderStat
       if (!mounted) return;
       if (r != null) {
         _logConnFail('دسکتاپ / دکمه‌ی اتصال', r);
-        _showConnErr(context, r);
+        snack(context, _errText(r));
       } else {
         _logConnOk('دسکتاپ / دکمه‌ی اتصال');
       }

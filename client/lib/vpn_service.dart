@@ -855,7 +855,7 @@ class VpnService with WidgetsBindingObserver {
       return -1;
     }
 
-    if (Cores.blockReason(link) != null) {
+    if (!Cores.allows(link)) {
       if (id != null) pingCache[id] = -1;
       return -1;
     }
@@ -968,8 +968,7 @@ class VpnService with WidgetsBindingObserver {
     if (info.outbound == null) return 'bad_link';
     _protocol = info.protocol;
     _transport = info.transport;
-    final blocked = Cores.blockReason(link);
-    if (blocked != null) return blocked;
+    if (!Cores.allows(link)) return 'core_disabled';
     if (info.engine == 'amneziawg') return 'awg_unsupported';
     if (info.engine != 'xray') {
       if (info.engine == 'singbox' && Platform.isAndroid) return _attemptSingboxAndroid(cfg, link);
@@ -1615,8 +1614,6 @@ String connReasonFa(String code) {
       return 'لینک کانفیگ معتبر نیست';
     case 'core_disabled':
       return 'هسته توسط ادمین غیرفعال است';
-    case 'premium_required':
-      return 'این موتور ویژه (پریمیوم) است؛ اول اشتراک را فعال کن';
     case 'no_valid_ping':
       return 'هیچ کانفیگی پینگ معتبر نداشت';
     case 'no_config':

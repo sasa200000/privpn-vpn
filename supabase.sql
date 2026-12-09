@@ -96,8 +96,6 @@ as $$
     ('configs', 'enabled',    'boolean',     'B:true'),
     ('configs', 'source',     'text',        'S:manual'),
     ('configs', 'created_at', 'timestamptz', 'X:now()'),
-    ('configs', 'premium',     'boolean',     'B:false'),
-    ('cores',   'premium',     'boolean',     'B:false'),
     -- ---------------- users ----------------
     ('users', 'id',                  'text',        null::text),
     ('users', 'platform',            'text',        'S:unknown'),
@@ -1635,157 +1633,18 @@ notify pgrst, 'reload schema';
 select * from public.privpn_health();
 
 -- =====================================================================
--- 13) پریمیوم (Premium) — کد فعال‌سازی + لوکیشن‌های ویژه + دسترسی نامحدود
---     اجرا: Supabase › SQL Editor › Paste › Run (idempotent، چند بار امن است)
---     بعد از اجرا: در اپ ادمین تب «پریمیوم»، و در اپ کاربر دکمهٔ تاج طلایی.
+-- 14) موتورهای جدید: Cloudflare WARP و ProtonVPN (رایگان — بدون پریمیوم)
+--     اجرا: یک‌بار در Supabase › SQL Editor (idempotent، چند بار امن است)
+--     فرمت لینک:  warp://PRIVATEKEY@engage.cloudflareclient.com:2408#name
+--                 proton://PRIVATEKEY@HOST:PORT?publickey=PEER#name
 -- =====================================================================
-alter table public.configs add column if not exists premium boolean not null default false;
-
-create table if not exists public.premium_codes (
-  code        text primary key,
-  days        integer     not null default 30,   -- 0 یا >=99999 یعنی «نامحدود»
-  max_uses    integer     not null default 1,    -- 0 یعنی بی‌نهایت بار
-  uses        integer     not null default 0,
-  note        text        not null default '',
-  active      boolean     not null default true,
-  created_at  timestamptz not null default now()
-);
-
-create table if not exists public.premium_activations (
-  device       text primary key,
-  code         text        not null default '',
-  unlimited    boolean     not null default false,
-  activated_at timestamptz not null default now(),
-  expires_at   timestamptz not null default now()
-);
-
-alter table public.premium_codes       enable row level security;
-alter table public.premium_activations enable row level security;
-revoke all on public.premium_codes, public.premium_activations from public, anon, authenticated;
-grant all on public.premium_codes, public.premium_activations to service_role;
-
--- فعال‌سازی یک کد روی یک دستگاه؛ کد قبلاً مصرف‌شده رد می‌شود
-create or replace function public.privpn_activate(p_code text, p_device text)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $fn$
-declare
-  v_code   text := upper(btrim(coalesce(p_code, '')));
-  v_device text := btrim(coalesce(p_device, ''));
-  c        public.premium_codes%rowtype;
-  a        public.premium_activations%rowtype;
-  v_unlim  boolean;
-  v_days   integer;
-  v_exp    timestamptz;
-begin
-  if v_code = '' or v_device = '' or length(v_device) > 128 then
-    return jsonb_build_object('ok', false, 'error', 'کد یا شناسه دستگاه نادرست است');
-  end if;
-
-  select * into c from public.premium_codes where code = v_code and active;
-  if not found then
-    return jsonb_build_object('ok', false, 'error', 'کد نامعتبر یا غیرفعال است');
-  end if;
-  if c.max_uses > 0 and c.uses >= c.max_uses then
-    return jsonb_build_object('ok', false, 'error', 'این کد قبلاً استفاده شده است');
-  end if;
-
-  v_unlim := (c.days <= 0 or c.days >= 99999);
-  v_days  := case when v_unlim then 36500 else c.days end;
-
-  select * into a from public.premium_activations where device = v_device;
-  if found then
-    v_exp := case when a.unlimited then a.expires_at
-                  else greatest(a.expires_at, now()) + make_interval(days => v_days) end;
-    update public.premium_activations
-       set code         = v_code,
-           unlimited    = a.unlimited or v_unlim,
-           expires_at   = v_exp,
-           activated_at = now()
-     where device = v_device;
-  else
-    insert into public.premium_activations (device, code, unlimited, expires_at)
-    values (v_device, v_code, v_unlim, now() + make_interval(days => v_days));
-  end if;
-
-  update public.premium_codes set uses = uses + 1 where code = v_code;
-
-  select * into a from public.premium_activations where device = v_device;
-  return jsonb_build_object('ok', true,
-                            'active', (a.unlimited or a.expires_at > now()),
-                            'unlimited', a.unlimited,
-                            'expires_at', a.expires_at);
-end $fn$;
-
--- وضعیت پریمیوم یک دستگاه (بدون نیاز به کد؛ فقط خواندن)
-create or replace function public.privpn_premium_status(p_device text)
-returns jsonb
-language sql
-security definer
-set search_path = public
-as $fn$
-  select coalesce(
-    (select jsonb_build_object('ok', true,
-                                'active', (unlimited or expires_at > now()),
-                                'unlimited', unlimited,
-                                'expires_at', expires_at)
-       from public.premium_activations
-      where device = btrim(coalesce(p_device, ''))),
-    jsonb_build_object('ok', true, 'active', false, 'unlimited', false, 'expires_at', null)
-  );
-$fn$;
-
-revoke all on function public.privpn_activate(text, text) from public;
-grant execute on function public.privpn_activate(text, text) to anon, authenticated, service_role;
-
-revoke all on function public.privpn_premium_status(text) from public;
-grant execute on function public.privpn_premium_status(text) to anon, authenticated, service_role;
-
--- اطمینان از اینکه PostgREST توابع تازه را ببیند
-notify pgrst, 'reload schema';
-
-select 'premium ready' as premium_status;
-
--- =====================================================================
--- 14) موتورهای ویژه (Premium Engines) — WARP / Proton / WireGuard / Hysteria2 / TUIC
---     اجرا: یک‌بار در Supabase › SQL Editor (idempotent)
--- =====================================================================
-alter table public.cores add column if not exists premium boolean not null default false;
-
--- موتورهای جدید: Cloudflare WARP و ProtonVPN (هر دو روی WireGuard)
-insert into public.cores (id, name, kind, schemes, version, note, sort_order, premium) values
-  ('warp',   'Cloudflare WARP', 'singbox', 'warp',   'latest', 'Cloudflare WARP روی WireGuard', 80, false),
-  ('proton', 'ProtonVPN',       'singbox', 'proton', 'latest', 'ProtonVPN روی WireGuard (با کانفیگ اکانت Proton)', 90, false)
+insert into public.cores (id, name, kind, schemes, version, note, sort_order) values
+  ('warp',   'Cloudflare WARP', 'singbox', 'warp',   'latest', 'Cloudflare WARP روی WireGuard', 80),
+  ('proton', 'ProtonVPN',       'singbox', 'proton', 'latest', 'ProtonVPN روی WireGuard (با کانفیگ اکانت Proton)', 90)
 on conflict (id) do update set
-  name = excluded.name, kind = excluded.kind, schemes = excluded.schemes,
-  note = excluded.note, premium = excluded.premium;
+  name = excluded.name, kind = excluded.kind, schemes = excluded.schemes, note = excluded.note;
 
--- موتورهای ویژه: sing-box (Hysteria2/TUIC/WireGuard)، WireGuard، Hysteria2، TUIC
--- پریمیومِ موتورها خاموش است (فقط لوکیشن‌ها/کدها پریمیوم می‌مانند)
-update public.cores set premium = false;
-
--- تابع خواندن کاربر: ستون premium را هم برگرداند
-drop function if exists public.get_public_cores();
-create or replace function public.get_public_cores()
-returns table(id text, name text, kind text, schemes text, enabled boolean, version text, note text, template text, sort_order integer, premium boolean)
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select c.id::text, coalesce(c.name::text, ''), coalesce(c.kind::text, 'custom'), coalesce(c.schemes::text, ''),
-         coalesce(c.enabled, true), coalesce(c.version::text, ''), coalesce(c.note::text, ''), coalesce(c.template::text, ''),
-         coalesce(c.sort_order, 100)::integer, coalesce(c.premium, false)
-    from public.cores c
-   order by c.sort_order asc, c.created_at asc
-   limit 100;
-$$;
-
-revoke all on function public.get_public_cores() from public;
-grant execute on function public.get_public_cores() to anon, authenticated, service_role;
-
+-- اطمینان از اینکه PostgREST ردیف‌های تازه را ببیند
 notify pgrst, 'reload schema';
 
 select 'engines ready' as engines_status;
