@@ -1247,7 +1247,7 @@ class _PremiumPanelState extends State<PremiumPanel> {
               Container(
                 width: 54,
                 height: 54,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0xFF2A1F5E), border: Border.all(color: _kPurple.withOpacity(0.7))),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0xFF2A1F5E), border: Border.all(color: const Color(0xFFB45CFF).withOpacity(0.7))),
                 child: Icon(on ? Icons.workspace_premium_rounded : Icons.lock_rounded, color: on ? const Color(0xFFFFC53D) : const Color(0xFFC9B8FF), size: 28),
               ),
               const SizedBox(width: 12),
