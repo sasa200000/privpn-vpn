@@ -99,6 +99,21 @@ class Store {
     homeTheme.value = t;
     await _p.setString('home_theme', t.id);
   }
+
+  // ---------------- پشتیبان Cloudflare برای کانفیگ‌های سرور ----------------
+  /// آدرس عمومی ورکر خواننده (خالی = استفاده نشده؛ بعد از ساخت ذخیره می‌شود)
+  static String get cfConfigUrl =>
+      (_p.getString('cf_config_url') ?? const String.fromEnvironment('CF_CONFIG_URL', defaultValue: '')).trim();
+  static Future<void> setCfConfigUrl(String v) => _p.setString('cf_config_url', v.trim());
+
+  /// توکن API کلادفلر (فقط روی همین دستگاه؛ در بکاپ کلاد ارسال نمی‌شود)
+  static String get cfToken => (_p.getString('cf_token') ?? '').trim();
+  static Future<void> setCfToken(String v) => _p.setString('cf_token', v.trim());
+
+  static String get cfAccount => _p.getString('cf_account') ?? '';
+  static Future<void> setCfAccount(String v) => _p.setString('cf_account', v);
+  static String get cfNs => _p.getString('cf_ns') ?? '';
+  static Future<void> setCfNs(String v) => _p.setString('cf_ns', v);
   static final ValueNotifier<Map<String, dynamic>?> config = ValueNotifier(null);
   static final ValueNotifier<bool> fetched = ValueNotifier(false);
   // «بهینه‌سازی برنامه» پیش‌فرض روشن است (اندروید، ویندوز، مک و لینوکس)

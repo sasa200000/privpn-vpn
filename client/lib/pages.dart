@@ -12,6 +12,7 @@ import 'cores.dart';
 import 'tunnel_page.dart';
 import 'cloud_backup.dart';
 import 'config_import.dart';
+import 'cf_config.dart';
 import 'aws_assistant.dart';
 import 'connect_fx.dart';
 import 'connect_glass.dart';
@@ -2799,6 +2800,162 @@ class AdvancedPage extends StatefulWidget {
 }
 
 class _AdvancedPageState extends State<AdvancedPage> {
+  // ---------------- پشتیبان کانفیگ‌ها روی کلودفلر ----------------
+  final _cfTokenCtl = TextEditingController(text: Store.cfToken);
+  final _cfLinksCtl = TextEditingController();
+  String _cfStep = '';
+  bool _cfBusy = false;
+
+  @override
+  void dispose() {
+    _cfTokenCtl.dispose();
+    _cfLinksCtl.dispose();
+    super.dispose();
+  }
+
+  /// ساخت/به‌روزرسانی فضای KV + ورکر خواننده و ذخیرهٔ آدرس عمومی
+  Future<void> _cfBuild() async {
+    if (_cfBusy) return;
+    final token = _cfTokenCtl.text.trim();
+    if (token.isEmpty) {
+      snack(context, 'اول توکن API کلودفلر را وارد کن');
+      return;
+    }
+    setState(() {
+      _cfBusy = true;
+      _cfStep = 'شروع...';
+    });
+    try {
+      final acc = await CfConfig.accountId(token);
+      if (mounted) setState(() => _cfStep = 'ساخت فضای ذخیره...');
+      final ns = Store.cfNs.isNotEmpty ? Store.cfNs : await CfConfig.ensureNamespace(token, acc);
+      final url = await CfConfig.deploy(token, acc, ns, onStep: (s) {
+        if (mounted) setState(() => _cfStep = s);
+      });
+      await Store.setCfAccount(acc);
+      await Store.setCfNs(ns);
+      await Store.setCfConfigUrl(url);
+      await Store.setCfToken(token);
+      if (mounted) setState(() => _cfStep = 'ساخته شد ✓');
+      if (mounted) snack(context, 'پشتیبان ساخته شد؛ آدرس ذخیره شد');
+    } catch (e) {
+      if (mounted) setState(() => _cfStep = 'ناموفق');
+      if (mounted) snack(context, '$e');
+    } finally {
+      if (mounted) setState(() => _cfBusy = false);
+    }
+  }
+
+  /// انتشار لیست سرورهای همین دستگاه در فضای KV
+  Future<void> _cfPublish() async {
+    if (_cfBusy) return;
+    final token = _cfTokenCtl.text.trim();
+    if (token.isEmpty) {
+      snack(context, 'اول توکن API کلودفلر را وارد کن');
+      return;
+    }
+    final rows = Store.serverConfigs;
+    if (rows.isEmpty) {
+      snack(context, 'لیست سرور خالی است؛ اول کانفیگ اضافه کن');
+      return;
+    }
+    setState(() => _cfBusy = true);
+    try {
+      final acc = await CfConfig.accountId(token);
+      final ns = Store.cfNs.isNotEmpty ? Store.cfNs : await CfConfig.ensureNamespace(token, acc);
+      await Store.setCfAccount(acc);
+      await Store.setCfNs(ns);
+      await Store.setCfToken(token);
+      final out = [
+        for (final c in rows)
+          {
+            'id': '${c['id']}',
+            'name': '${c['name'] ?? ''}',
+            'quota_gb': c['quotaGb'] ?? 0,
+            'expires': '${c['expires'] ?? ''}',
+            'link': '${c['link'] ?? ''}',
+            'protocol': '${c['protocol'] ?? ''}',
+            'transport': '${c['transport'] ?? ''}',
+            'country': '${c['country'] ?? ''}',
+            'code': '${c['code'] ?? ''}',
+          },
+      ];
+      await CfConfig.publish(token, acc, ns, out);
+      if (mounted) snack(context, '${out.length} کانفیگ منتشر شد ✓');
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    } finally {
+      if (mounted) setState(() => _cfBusy = false);
+    }
+  }
+
+  /// افزودن دستی لینک‌ها به لیست سرور + انتشار خودکار
+  Future<void> _cfAddAndPublish() async {
+    final links = extractLinks(_cfLinksCtl.text);
+    if (links.isEmpty) {
+      snack(context, 'لینک معتبری پیدا نشد (vless://، hy2://، warp:// ...)');
+      return;
+    }
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final fresh = [
+      for (var i = 0; i < links.length; i++)
+        {
+          'id': 'cf-$ts-$i',
+          'name': '',
+          'quotaGb': 0,
+          'expires': '',
+          'link': links[i],
+          'protocol': '',
+          'transport': '',
+          'country': '',
+          'code': '',
+        },
+    ];
+    await Store.setConfigs([...Store.serverConfigs, ...fresh]);
+    _cfLinksCtl.clear();
+    if (mounted) setState(() {});
+    if (mounted) snack(context, '${links.length} کانفیگ اضافه شد');
+    if (Store.cfNs.isNotEmpty && _cfTokenCtl.text.trim().isNotEmpty) await _cfPublish();
+  }
+
+  /// تغییر دستی آدرس پشتیبان (برای دستگاه‌های دیگر)
+  void _cfEditUrl() {
+    final ctl = TextEditingController(text: Store.cfConfigUrl);
+    final p = P.of(context);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: p.card,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          title: Text('آدرس پشتیبان', style: TextStyle(color: p.text, fontSize: 17, fontWeight: FontWeight.w800)),
+          content: TextField(
+            controller: ctl,
+            autofocus: true,
+            style: TextStyle(color: p.text, fontSize: 13),
+            decoration: InputDecoration(
+              hintText: 'https://....workers.dev',
+              hintStyle: TextStyle(color: p.sub),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text('انصراف', style: TextStyle(color: p.sub))),
+            FilledButton(
+              onPressed: () async {
+                await Store.setCfConfigUrl(ctl.text);
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) setState(() {});
+                if (mounted) snack(context, 'آدرس ذخیره شد');
+              },
+              child: const Text('ذخیره'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _sw(IconData ic, Color col, String t, String sub, String key, bool def) => STile(
         icon: ic,
         iconColor: col,
@@ -3203,6 +3360,96 @@ class _AdvancedPageState extends State<AdvancedPage> {
             if (mounted) setState(() {});
             if (context.mounted) snack(context, 'تنظیمات بازنشانی شد');
           },
+        ),
+      ]),
+      const SSection('کانفیگ‌ها از کلودفلر'),
+      SCard(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+          child: Text(
+            'با توکن کلادفلر خودت یک پشتیبان می‌سازیم: لیست کانفیگ‌های سرور در فضای ذخیره‌ی KV ذخیره می‌شود و یک ورکر عمومی آن را برمی‌گرداند — دریافت خودکار «خودکار» بدون Supabase کار می‌کند. توکن فقط روی همین دستگاه می‌ماند و در بکاپ ارسال نمی‌شود.',
+            style: TextStyle(color: P.of(context).sub, fontSize: 12, height: 1.7),
+            textDirection: TextDirection.rtl,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+          child: TextField(
+            controller: _cfTokenCtl,
+            obscureText: true,
+            onChanged: (v) => unawaited(Store.setCfToken(v)),
+            style: const TextStyle(color: Colors.white, fontSize: 13),
+            decoration: InputDecoration(
+              hintText: 'توکن API کلودفلر',
+              hintStyle: TextStyle(color: P.of(context).sub),
+              filled: true,
+              fillColor: P.of(context).bg,
+              isDense: true,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: P.of(context).border)),
+            ),
+          ),
+        ),
+        STile(
+          icon: Icons.vpn_key_rounded,
+          iconColor: const Color(0xFFF6821F),
+          title: 'ساخت توکن با دسترسی لازم',
+          subtitle: 'Workers KV Storage: Edit + Workers Scripts: Edit + Account Settings: Read',
+          onTap: () async {
+            await Clipboard.setData(ClipboardData(text: CfConfig.tokenPageUrl()));
+            if (mounted) snack(context, 'لینک ساخت توکن کپی شد؛ در مرورگر باز کن');
+          },
+        ),
+        STile(
+          icon: Icons.cloud_upload_rounded,
+          iconColor: const Color(0xFF33B5FF),
+          title: _cfBusy ? 'در حال انجام...' : 'ساخت / بروزرسانی پشتیبان',
+          subtitle: _cfStep.isEmpty ? 'فضای ذخیره و ورکر خواننده می‌سازد و آدرس عمومی می‌دهد' : _cfStep,
+          onTap: _cfBusy ? null : _cfBuild,
+        ),
+        if (Store.cfConfigUrl.isNotEmpty)
+          STile(
+            icon: Icons.link_rounded,
+            iconColor: const Color(0xFF29E07F),
+            title: 'آدرس پشتیبان (کپی / تغییر)',
+            subtitle: Store.cfConfigUrl,
+            onTap: _cfEditUrl,
+          ),
+        STile(
+          icon: Icons.publish_rounded,
+          iconColor: const Color(0xFF8E5BFF),
+          title: 'انتشار کانفیگ‌های فعلی (${Store.serverConfigs.length})',
+          subtitle: 'لیست سرورهای همین دستگاه را در فضای ذخیره ذخیره می‌کند',
+          onTap: _cfBusy ? null : _cfPublish,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('افزودن کانفیگ سرور (هر لینک در خط جدا)',
+                style: TextStyle(color: P.of(context).sub, fontSize: 12, fontWeight: FontWeight.w700),
+                textDirection: TextDirection.rtl),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _cfLinksCtl,
+              maxLines: 4,
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+              decoration: InputDecoration(
+                hintText: 'vless://...\nhy2://...\nwarp://...',
+                hintStyle: TextStyle(color: P.of(context).sub),
+                filled: true,
+                fillColor: P.of(context).bg,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: P.of(context).border)),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xFF29E07F)),
+                onPressed: _cfBusy ? null : _cfAddAndPublish,
+                child: const Text('افزودن و انتشار', style: TextStyle(color: Colors.black)),
+              ),
+            ),
+          ]),
         ),
       ]),
     ]);

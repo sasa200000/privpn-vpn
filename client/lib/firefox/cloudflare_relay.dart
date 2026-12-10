@@ -92,6 +92,17 @@ class CloudflareRelay {
 
   static bool _ok(Map<String, dynamic> m) => m['success'] == true;
 
+  /// دسترسی عمومی به API کلادفلر برای ماژول‌های دیگر (cf_config.dart)
+  static Future<Map<String, dynamic>> apiCall(
+    String method,
+    String path,
+    String token, {
+    Object? json,
+    List<int>? body,
+    String? contentType,
+  }) =>
+      _call(method, path, token, json: json, body: body, contentType: contentType);
+
   static Future<RelayDeployResult> deploy({
     required String token,
     required String workerCode,

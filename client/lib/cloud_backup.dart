@@ -23,6 +23,7 @@ class CloudBackup {
     // پروفایل و تنظیمات (نام، گزینه‌های عمومی و پیشرفته) + سرورهای شخصی
     'userName', 'share_name', 'autoConnect', 'notif', 'battery', 'system', 'advNotif',
     'confirm_disconnect', 'auto_off_h', 'usage_alert_mb', 'customConfigs', 'haptic', 'sound_on', 'sound_type', 'home_theme', 'show_traffic', 'remind_h', 'total_cap_gb', 'monthly_reset', 'dns_choice', 'block_quic', 'block_torrent', 'block_stun', 'mux_on',
+    'cf_config_url', 'cf_account', 'cf_ns',
   ];
   static const _maxBytes = 1500000;
 

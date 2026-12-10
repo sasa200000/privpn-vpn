@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart' show Color;
 import 'package:cryptography/cryptography.dart';
+import 'cf_config.dart';
 import 'store.dart';
 
 const String _sbBuildUrl = String.fromEnvironment('SB_URL', defaultValue: 'https://wduhnvfezwckmyihxxpy.supabase.co');
@@ -179,6 +180,17 @@ class Api {
   }
 
   static Future<List<Map<String, dynamic>>> _fetchServerConfigs({int timeout = 15}) async {
+    // ۱) پشتیبان Cloudflare (ورکر عمومی‌خوان) — اگر آدرس ساخته/تنظیم شده باشد
+    final cf = Store.cfConfigUrl;
+    if (cf.isNotEmpty) {
+      try {
+        final rows = await CfConfig.fetchList(cf, timeout: timeout);
+        lastSyncError = '';
+        return [for (final e in rows) _cfg(e)].where((e) => !'${e['id']}'.startsWith('default-')).toList();
+      } catch (_) {
+        // به Supabase (پشتیبان) می‌رویم
+      }
+    }
     dynamic r;
     try {
       r = await _sb('GET', _cols, timeout: timeout);
