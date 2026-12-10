@@ -647,14 +647,12 @@ const List<_TourStep> _kSteps = [
   _TourStep('home.server', 0, 'خانه', Icons.storage_rounded, 'کارت کانفیگ و سرور', 'روی این کارت بزن تا کانفیگ یا لوکیشن مورد علاقه‌ات رو عوض کنی. کانفیگ نداری؟ لمسش کن تا دریافت بشه.'),
   _TourStep('home.connect', 0, 'خانه', Icons.power_settings_new_rounded, 'کره و سوئیچ اتصال', 'سوئیچ رو بکش تا وصل بشی. همین! بعد از اتصال، مسیر سبز روی نقشه نشون میده به کجا وصل شدی.', mood: CatMood.happy),
   _TourStep('home.quality', 0, 'خانه', Icons.verified_user_rounded, 'بررسی اصالت آی‌پی', 'نمره‌ی سلامت و مشخصات آی‌پی‌ات رو تست می‌کنه؛ برای آمازون و جمینای خیلی به کار میاد.'),
-  _TourStep('home.aws', 0, 'خانه', Icons.card_giftcard_rounded, 'دستیار ۱۰۰ دلار آمازون', 'آماده‌سازی خودکار و آدرس معتبر آمریکا برای ثبت‌نام بدون کارت. فقط لمسش کن!', mood: CatMood.happy),
   // ── گذار ──
   _TourStep(null, 3, 'Firefox', Icons.public_rounded, 'بریم سراغ Firefox!', 'خونه تموم شد. حالا با هم میریم بخش Firefox VPN؛ یه لحظه...', mood: CatMood.happy),
   // ── Firefox ──
   _TourStep('ff.options', 3, 'Firefox', Icons.tune_rounded, 'گزینه‌های Privpn', 'تنظیمات پیشرفته: پروکسی سیستم، رله، DNS، بکاپ و لاگ کامل.'),
   _TourStep('ff.refresh', 3, 'Firefox', Icons.refresh_rounded, 'بروزرسانی', 'اکانت‌ها و لوکیشن‌ها رو دوباره می‌گیره و آمار رو تازه می‌کنه.'),
   _TourStep('ff.hero', 3, 'Firefox', Icons.pets_rounded, 'Firefox Secure Connection', 'ورود Mozilla، انتخاب کشور و تست تأخیر؛ همه در یه بخش مستقل.', mood: CatMood.happy),
-  _TourStep('ff.aws', 3, 'Firefox', Icons.card_giftcard_rounded, 'دستیار آمازون', 'همون دستیار ۱۰۰ دلاری، اینجا هم دم دستته.'),
   _TourStep('ff.ping', 3, 'Firefox', Icons.speed_rounded, 'تست پینگ', 'رادار، سریع‌ترین، میانگین و تعداد سرورهای پاسخ‌گو. پینگ زنده و رنگیه؛ سبز یعنی سریع!'),
   _TourStep('ff.accounts', 3, 'Firefox', Icons.person_rounded, 'اکانت‌های Mozilla', 'اکانت‌هات اینجاست. هر کدوم دکمه‌ی «انتخاب» داره؛ تیکش بزنی لوکیشن‌ها باز میشن و حجم باقی‌مونده هم دیده میشه.'),
   _TourStep('ff.signin', 3, 'Firefox', Icons.login_rounded, 'Sign In', 'اکانت داری؟ با ایمیل و پسورد وارد شو؛ کد امنیتی رو هم همین‌جا وارد می‌کنی.'),
