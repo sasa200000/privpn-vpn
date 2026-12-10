@@ -160,7 +160,7 @@ class _PixelGirlState extends State<PixelGirl> with SingleTickerProviderStateMix
 
 // ---------------------------------------------------------------- ابزارهای پیکسلی
 
-const Color _bg = Color(0xFF050B1D);
+const Color _bg = Color(0xFF000000); // صفحه‌ی به‌روزرسانی کاملاً سیاه
 const Color _ink = Color(0xFF0B1B4D);
 const Color _blue = Color(0xFF2F6BFF);
 const Color _cyan = Color(0xFF6BE6FF);
@@ -214,8 +214,11 @@ class _PixelButton extends StatelessWidget {
 }
 
 class _PixelBar extends StatelessWidget {
-  const _PixelBar({required this.percent});
+  const _PixelBar({required this.percent, this.color = _cyan});
   final int percent;
+
+  /// رنگ خانه‌های پرشده؛ هر ثانیه با رنگ رقص نور عوض می‌شود.
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -230,7 +233,7 @@ class _PixelBar extends StatelessWidget {
             child: Container(
               height: 16,
               margin: const EdgeInsets.symmetric(horizontal: 1),
-              color: i < filled ? _cyan : const Color(0xFF14295F),
+              color: i < filled ? color : const Color(0xFF14295F),
             ),
           ),
       ]),
@@ -486,7 +489,8 @@ class _UpdatePageState extends State<UpdatePage> {
           _title('Downloading...'),
           _fa14('${_fa(pct)}٪ کامل شد', color: Colors.white),
           const SizedBox(height: 14),
-          _PixelBar(percent: pct),
+          // خط پر شدن: هر ثانیه رنگ عوض می‌کند (هم‌رنگ با ادمک)
+          _PixelBar(percent: pct, color: kDanceColors[_hue]),
           _fa14('می‌تونی از برنامه خارج بشی؛ دانلود در پس‌زمینه ادامه پیدا می‌کنه و پیشرفتش تو نوتیفیکیشن معلومه.', color: const Color(0xFF8FA6CC)),
           const SizedBox(height: 14),
           _PixelButton(

@@ -886,7 +886,9 @@ class VpnService with WidgetsBindingObserver {
         f = Platform.isAndroid ? _android.delay(link, info.outbound!, dns: _dnsXray()) : (_desktop ? _winDelay(link) : Future<int>.value(-1));
       }
 
-      ms = await f.timeout(Duration(seconds: useGate ? 28 : 14), onTimeout: () => -1);
+      // تایم‌اوت بیرونی: sing-box خودش تا ~۱۷ ثانیه کار می‌کند (۸ ثانیه پورت + ۸ ثانیه HTTP)؛
+      // ۱۴ ثانیه همیشه زودتر می‌رسید و پینگ حتی با هسته‌ی سالم -1 می‌شد.
+      ms = await f.timeout(Duration(seconds: useGate ? 28 : (info.engine == 'singbox' ? 24 : 14)), onTimeout: () => -1);
     } catch (_) {
       ms = -1;
     } finally {
@@ -1081,8 +1083,9 @@ class VpnService with WidgetsBindingObserver {
 
       p.stdout.transform(utf8.decoder).listen(feed, onError: (_) {});
       p.stderr.transform(utf8.decoder).listen(feed, onError: (_) {});
+      final portDeadline = DateTime.now().add(const Duration(seconds: 8));
       var up = false;
-      for (var i = 0; i < 90; i++) {
+      while (DateTime.now().isBefore(portDeadline)) {
         if (epoch != _pingEpoch) return -1;
         try {
           final s = await Socket.connect('127.0.0.1', hp, timeout: const Duration(milliseconds: 150));
@@ -1097,8 +1100,11 @@ class VpnService with WidgetsBindingObserver {
         _alog('پینگ sing-box: پورت باز نشد • ${sbuf.toString().trim()}');
         return -1;
       }
-      // WARP روی مسیرهای کند (Handshake اول) به بیش از ۳ ثانیه نیاز دارد
-      final ms = await Api.delayVia('127.0.0.1:$hp', timeoutSec: 6);
+      // WARP روی مسیرهای کند (Handshake اول) به بیش از ۳ ثانیه نیاز دارد.
+      // کلِ این تابع باید قبل از تایم‌اوت بیرونیِ relayPing تمام شود وگرنه
+      // پینگ -1 می‌خورد و پروسه‌ی sing-box یتیم می‌ماند.
+      final ms = await Api.delayVia('127.0.0.1:$hp', timeoutSec: 6)
+          .timeout(const Duration(seconds: 8), onTimeout: () => -1);
       if (!Api.validPing(ms)) _alog('پینگ sing-box: تست HTTP جواب نداد (ms=$ms) • ${sbuf.toString().trim()}');
       return ms;
     } catch (e) {

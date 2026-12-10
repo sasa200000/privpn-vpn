@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_v2ray/flutter_v2ray.dart';
 import 'app_tunnel.dart';
 import 'store.dart';
@@ -12,7 +13,30 @@ class AndroidVpn {
 
   bool get supported => true;
 
+  // ---------- مسیر قطعی کتابخانه‌های بومی ----------
+  // nativeLibraryDir را از خودِ اندروید می‌گیریم؛ حدس‌زدن از روی /proc/self/maps
+  // روی بعضی دستگاه‌ها خالی برمی‌گشت و همه‌ی پینگ/اتصال‌های sing-box با
+  // «هسته در نسخه‌ی برنامه نیست» می‌مرد.
+  static const MethodChannel _ch = MethodChannel('privpn/update');
+  static String? _nativeLibDir;
+  static bool _dirProbed = false;
+  static String _mapsNote = '';
+
+  /// قبل از اولین پینگ/اتصال صدا زده می‌شود (در init) تا مسیر آماده باشد.
+  static Future<void> probeCoreDir() async {
+    if (_dirProbed) return;
+    _dirProbed = true;
+    try {
+      final m = await _ch.invokeMapMethod<String, Object?>('coreDir');
+      final d = '${m?['dir'] ?? ''}';
+      if (d.isNotEmpty) _nativeLibDir = d;
+    } catch (_) {
+      // کانال در دسترس نیست (مثلاً شبیه‌ساز)؛ از جست‌وجوی محلی استفاده می‌شود.
+    }
+  }
+
   Future<void> init(AndroidStatusCb cb) async {
+    await probeCoreDir();
     _v2 = FlutterV2ray(onStatusChanged: (s) {
       cb('${s.state}', _i(s.upload), _i(s.download), _i(s.uploadSpeed), _i(s.downloadSpeed), '${s.duration}');
     });
@@ -130,22 +154,34 @@ class AndroidVpn {
       if (d.isNotEmpty && !out.contains(d)) out.add(d);
     }
 
+    // 0) مسیر قطعی که خودِ اندروید داده (nativeLibraryDir از کانال)
+    add(_nativeLibDir ?? '');
+
+    // 1) /proc/self/maps — با خواندن تحمل‌پذیر: یک بایت نامعتبر UTF-8 یا یک خطِ
+    // خراب نباید کل جست‌وجو را بکشد (قبلاً همین باعث می‌شد هیچ مسیری پیدا نشود
+    // و پینگ/اتصال sing-box همه‌جا با «هسته پیدا نشد» شکست بخورد).
     final apks = <String>[];
     try {
-      for (final line in File('/proc/self/maps').readAsLinesSync()) {
-        final i = line.indexOf('/');
-        if (i < 0) continue;
-        var path = line.substring(i).trim();
-        if (path.endsWith(' (deleted)')) path = path.substring(0, path.length - 10);
-        final bang = path.indexOf('!/');
-        if (bang > 0) path = path.substring(0, bang);
-        if (path.endsWith('.apk')) {
-          if (!apks.contains(path)) apks.add(path);
-        } else if (path.endsWith('.so') && path.contains('/lib/') && !path.startsWith('/system') && !path.startsWith('/apex') && !path.startsWith('/vendor') && !path.startsWith('/data/dalvik-cache')) {
-          add(path.substring(0, path.lastIndexOf('/')));
-        }
+      final text = utf8.decode(File('/proc/self/maps').readAsBytesSync(), allowMalformed: true);
+      _mapsNote = text.isEmpty ? 'maps خالی' : '';
+      for (final line in const LineSplitter().convert(text)) {
+        try {
+          final i = line.indexOf('/');
+          if (i < 0) continue;
+          var path = line.substring(i).trim();
+          if (path.endsWith(' (deleted)')) path = path.substring(0, path.length - 10);
+          final bang = path.indexOf('!/');
+          if (bang > 0) path = path.substring(0, bang);
+          if (path.endsWith('.apk')) {
+            if (!apks.contains(path)) apks.add(path);
+          } else if (path.endsWith('.so') && path.contains('/lib/') && !path.startsWith('/system') && !path.startsWith('/apex') && !path.startsWith('/vendor') && !path.startsWith('/data/dalvik-cache')) {
+            add(path.substring(0, path.lastIndexOf('/')));
+          }
+        } catch (_) {}
       }
-    } catch (_) {}
+    } catch (e) {
+      _mapsNote = 'maps خطا: ${_short(e)}';
+    }
     // کنار base.apk همیشه پوشه‌ی lib/<abi> است (lib/arm64، lib/arm، lib/x86_64، lib/x86)
     for (final apk in apks) {
       final base = apk.substring(0, apk.lastIndexOf('/'));
@@ -153,7 +189,46 @@ class AndroidVpn {
         add('$base/lib/$abi');
       }
     }
+
+    // 2) اگر هنوز پوشه‌ای با libsingbox.so پیدا نشد، مستقیم در /data/app می‌گردیم؛
+    //    نه به maps وابسته است و نه به هیچ حدسی — پوشه‌ی همین برنامه را پیدا می‌کند.
+    if (!out.any(_hasCore)) {
+      try {
+        for (final e in Directory('/data/app').listSync(followLinks: false)) {
+          if (e is! Directory) continue;
+          var subs = <FileSystemEntity>[];
+          try {
+            subs = e.listSync(followLinks: false);
+          } catch (_) {
+            continue;
+          }
+          for (final s in subs) {
+            if (s is! Directory) continue;
+            for (final abi in const ['arm64', 'arm', 'x86_64', 'x86']) {
+              final d = '${s.path}/lib/$abi';
+              if (_hasCore(d)) add(d);
+            }
+          }
+        }
+      } catch (e) {
+        final t = _short(e);
+        _mapsNote = _mapsNote.isEmpty ? 'data/app: $t' : '$_mapsNote • $t';
+      }
+    }
     return out;
+  }
+
+  static bool _hasCore(String d) {
+    try {
+      return File('$d/libsingbox.so').existsSync();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static String _short(Object e) {
+    final t = '$e';
+    return t.length > 70 ? t.substring(0, 70) : t;
   }
 
   /// پوشه‌ی کتابخانه‌های بومی (nativeLibraryDir)؛ باینری sing-box اینجا با نام libsingbox.so است.
@@ -161,17 +236,16 @@ class AndroidVpn {
   static String? get nativeLibDir {
     final c = _libDirCandidates();
     for (final d in c) {
-      try {
-        if (File('$d/libsingbox.so').existsSync()) {
-          libDiag = 'ok: $d';
-          return d;
-        }
-      } catch (_) {}
+      if (_hasCore(d)) {
+        libDiag = 'ok: $d';
+        return d;
+      }
     }
     // برای گزارش تشخیصی: محتوای هر پوشه تا معلوم شود آیا اصلاً extract شده یا نه
+    final note = _mapsNote.isEmpty ? '' : ' • $_mapsNote';
     libDiag = c.isEmpty
-        ? 'هیچ مسیری از /proc/self/maps پیدا نشد'
-        : 'بررسی‌شده: ${c.take(4).map((d) => '$d [${_dirSample(d)}]').join(' ، ')}';
+        ? 'هیچ مسیری پیدا نشد$note'
+        : 'بررسی‌شده: ${c.take(4).map((d) => '$d [${_dirSample(d)}]').join(' ، ')}$note';
     return c.isEmpty ? null : c.first;
   }
 
@@ -248,12 +322,16 @@ class AndroidVpn {
     final v2 = _v2;
     if (v2 == null) return -1;
     // همان کانفیگی که برای اتصال ساخته می‌شود تست می‌شود تا «پینگ خوب» یعنی «اتصال خوب».
-    const urls = ['https://www.google.com/generate_204', 'http://cp.cloudflare.com/generate_204'];
+    // اول آدرسی که در شبکه‌ی فیلترشده هم جواب می‌ده (Cloudflare). قبلاً google
+    // اول بود و چون در ایران Timeout می‌شد و بکاپ فقط بعد از ۲٫۵ ثانیه بررسی
+    // می‌شد، هرگز امتحان نمی‌شد → همه‌ی پینگ‌های xray بی‌دلیل -1 می‌شدند.
+    const urls = ['http://cp.cloudflare.com/generate_204', 'https://www.google.com/generate_204'];
     final cfg = _config(link, outbound, dns, profile: 2);
     final sw = Stopwatch()..start();
     for (var i = 0; i < urls.length; i++) {
-      // آدرس پشتیبان فقط وقتی امتحان می‌شود که اولی «سریع» خطا داده باشد؛ اگر اولی تا Timeout طول کشید یعنی سرور جواب نمی‌دهد.
-      if (i > 0 && sw.elapsedMilliseconds > 2500) break;
+      // آدرس پشتیبان فقط وقتی امتحان می‌شود که اولی به‌موقع جواب نداده باشد؛
+      // اگر اولی تا Timeout طول کشید یعنی تونل اصلاً داده عبور نمی‌دهد.
+      if (i > 0 && sw.elapsedMilliseconds > 9000) break;
       try {
         final d = await (v2 as dynamic)
             .getServerDelay(config: cfg, url: urls[i])

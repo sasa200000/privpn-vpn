@@ -31,6 +31,17 @@ object UpdateChannel {
                             )
                         )
                     }
+                    "coreDir" -> {
+                        // مسیر قطعی کتابخانه‌های بومی؛ باینری sing-box (libsingbox.so) همین‌جاست.
+                        // حدس‌زدن از روی /proc/self/maps روی بعضی دستگاه‌ها خالی برمی‌گشت.
+                        val info = activity.applicationInfo
+                        result.success(
+                            mapOf(
+                                "dir" to (info.nativeLibraryDir ?: ""),
+                                "sourceDir" to (info.sourceDir ?: ""),
+                            )
+                        )
+                    }
                     "start" -> {
                         val url = call.argument<String>("url") ?: ""
                         val version = call.argument<String>("version") ?: ""
