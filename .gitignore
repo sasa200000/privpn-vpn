@@ -21,3 +21,6 @@ admin/windows/
 admin/linux/
 admin/macos/
 node_modules/
+# خروجی tools/prepare_simulator.sh — هر بار از client/ کپی می‌شود
+simulator/lib/app/
+simulator/assets/
