@@ -2929,6 +2929,7 @@ class _AdvancedPageState extends State<AdvancedPage> {
 
   Future<void> _copyDiag() async {
     final up = Store.statUp, down = Store.statDown;
+    final al = VpnService.I.attemptLog;
     final txt = [
       'PRIVPN $kAppVersion',
       'platform: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
@@ -2936,6 +2937,8 @@ class _AdvancedPageState extends State<AdvancedPage> {
       'sessions: ${Store.statSessions}  traffic: ${fmtBytes(up + down)}',
       'autoOff: ${Store.autoOffHours}h  usageAlert: ${Store.usageAlertMb}MB  confirmDisconnect: ${Store.confirmDisconnect}',
       'upstream: ${Store.upstreamProxyEnabled}  lite: ${Store.lite.value}',
+      'syncError: ${Api.lastSyncError}',
+      'connLog: ${(al.length > 10 ? al.sublist(al.length - 10) : al).join(' | ').replaceAll('\n', ' ')}',
     ].join('\n');
     await Clipboard.setData(ClipboardData(text: txt));
     if (mounted) snack(context, 'گزارش تشخیصی کپی شد');
@@ -3089,13 +3092,36 @@ class _AdvancedPageState extends State<AdvancedPage> {
         STile(
           icon: Icons.volume_up_rounded,
           iconColor: const Color(0xFF29E07F),
-          title: 'صدای اتصال',
-          subtitle: 'با وصل شدن VPN یک صدای کوتاه پخش می‌شود (برای شنیدن، کلید را روشن کن)',
+          title: 'صدای اتصال (روشن / خاموش)',
+          subtitle: 'دکمهٔ خاموش صدا: وقتی خاموش باشد هیچ صدایی هنگام وصل شدن پخش نمی‌شود',
           trailing: SToggle(
               value: Store.getBool('sound_on', true),
               onChanged: (v) async {
                 await Store.setBool('sound_on', v);
                 if (v) previewConnectSound();
+                if (mounted) setState(() {});
+              }),
+        ),
+        STile(
+          icon: Icons.music_note_rounded,
+          iconColor: const Color(0xFF52D6FF),
+          title: 'چه صدایی پخش شود',
+          subtitle: 'چند صدای متفاوت برای وصل شدن VPN؛ با انتخاب، همان لحظه پیش‌نمایش پخش می‌شود',
+          value: Store.getBool('sound_on', true) ? kConnectSoundLabels[soundTypeIndex()] : 'خاموش',
+          onTap: () => _pick(
+              'صدای اتصال',
+              [...kConnectSoundLabels, 'خاموش'],
+              [...kConnectSoundLabels.indices.toList(), -1],
+              Store.getBool('sound_on', true) ? soundTypeIndex() : -1,
+              (v) async {
+                if (v < 0) {
+                  await Store.setBool('sound_on', false);
+                } else {
+                  await Store.setInt('sound_type', v);
+                  await Store.setBool('sound_on', true);
+                  resetSfx();
+                  previewConnectSound();
+                }
                 if (mounted) setState(() {});
               }),
         ),

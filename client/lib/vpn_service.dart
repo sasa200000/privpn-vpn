@@ -1040,14 +1040,22 @@ class VpnService with WidgetsBindingObserver {
 
   Future<int> _sbDelay(String link) async {
     final exe = _sbExe;
-    if (exe.isEmpty || !File(exe).existsSync()) return -1;
+    if (exe.isEmpty || !File(exe).existsSync()) {
+      _alog('پینگ sing-box: باینری پیدا نشد (${AndroidVpn.libDiag})');
+      return -1;
+    }
     var sb = parseSingboxLink(link);
-    if (sb == null) return -1;
+    if (sb == null) {
+      _alog('پینگ sing-box: لینک قابل پارس نیست');
+      return -1;
+    }
     final resolved = await _withIp(sb);
     if (resolved != null) {
       sb = resolved;
-    } else if (Platform.isAndroid) {
-      return -1;
+    } else {
+      // resolve نشد (مثلاً DNS آلوده)؛ با نام دامنه ادامه می‌دهیم تا خود sing-box حل کند.
+      // قبلاً روی اندروید همین‌جا بی‌صدا -1 برمی‌گشت و پینگ WARP همیشه می‌مرد.
+      _alog('پینگ sing-box: resolve ناموفق ${sb.host}؛ با نام دامنه ادامه می‌دهیم');
     }
     final epoch = _pingEpoch;
     await _winSem.acquire();
@@ -1062,8 +1070,13 @@ class VpnService with WidgetsBindingObserver {
       await f.writeAsString(jsonEncode(conf));
       p = await Process.start(exe, ['run', '-c', f.path], workingDirectory: Platform.isAndroid ? Directory.systemTemp.path : _sbDir);
       _pingProcs.add(p);
-      p.stdout.listen((_) {});
-      p.stderr.listen((_) {});
+      final sbuf = StringBuffer();
+      void feed(String s) {
+        if (sbuf.length < 500) sbuf.write(s);
+      }
+
+      p.stdout.transform(utf8.decoder).listen(feed, onError: (_) {});
+      p.stderr.transform(utf8.decoder).listen(feed, onError: (_) {});
       var up = false;
       for (var i = 0; i < 90; i++) {
         if (epoch != _pingEpoch) return -1;
@@ -1076,9 +1089,16 @@ class VpnService with WidgetsBindingObserver {
           await Future.delayed(const Duration(milliseconds: 40));
         }
       }
-      if (!up) return -1;
-      return await Api.delayVia('127.0.0.1:$hp');
-    } catch (_) {
+      if (!up) {
+        _alog('پینگ sing-box: پورت باز نشد • ${sbuf.toString().trim()}');
+        return -1;
+      }
+      // WARP روی مسیرهای کند (Handshake اول) به بیش از ۳ ثانیه نیاز دارد
+      final ms = await Api.delayVia('127.0.0.1:$hp', timeoutSec: 6);
+      if (!Api.validPing(ms)) _alog('پینگ sing-box: تست HTTP جواب نداد (ms=$ms) • ${sbuf.toString().trim()}');
+      return ms;
+    } catch (e) {
+      _alog('پینگ sing-box: خطا $e');
       return -1;
     } finally {
       if (p != null) _pingProcs.remove(p);
