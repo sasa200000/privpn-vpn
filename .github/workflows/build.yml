@@ -410,6 +410,29 @@ jobs:
       - name: Unpack Firefox core sources
         shell: bash
         run: tar -xzf client/third_party/privpn-core.tar.gz -C client/third_party
+      - name: Provide unzip for flutter-action (Windows runner has none)
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          cat > "$RUNNER_TEMP/bin/unzip" <<'EOF'
+          #!/bin/bash
+          # minimal unzip shim backed by 7-Zip — flutter-action's setup.sh
+          # calls `unzip -q -o FILE -d DIR` but windows runners ship no unzip
+          archive=""; dest="."
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -q|-o|-n) ;;
+              -d) shift; dest="$1" ;;
+              -*) ;;
+              *) if [ -z "$archive" ]; then archive="$1"; else dest="$1"; fi ;;
+            esac
+            shift
+          done
+          exec 7z x -y "-o$dest" "$archive"
+          EOF
+          chmod +x "$RUNNER_TEMP/bin/unzip"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          command -v unzip && unzip -h >/dev/null 2>&1 || true
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -559,7 +582,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev unzip
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev unzip libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
       - name: Build Privpn core (Linux)
         shell: bash
         run: |
@@ -663,7 +686,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev unzip
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev unzip libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
       - name: Build Privpn core (Linux)
         shell: bash
         run: |
