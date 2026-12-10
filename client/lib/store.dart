@@ -36,12 +36,69 @@ class P {
   );
 
   static P of(BuildContext c) =>
-      Theme.of(c).brightness == Brightness.dark ? dark : light;
+      HomeScope.maybeOf(c)?.p ??
+      (Theme.of(c).brightness == Brightness.dark ? dark : light);
+}
+
+/// تم رنگی صفحهٔ خانه؛ پس‌زمینه، هاله‌ها، کارت‌ها و نقاط نقشه از همین رنگ‌ها می‌آیند.
+class HomeTheme {
+  final String id, label;
+  final Color bg, card, border, accent, accent2;
+  const HomeTheme(this.id, this.label, this.bg, this.card, this.border, this.accent, this.accent2);
+}
+
+const List<HomeTheme> kHomeThemes = [
+  HomeTheme('blue', 'آبی (پیش‌فرض)', Color(0xFF040A1C), Color(0xFF0A1530), Color(0xFF1C4C99), Color(0xFF2F8CFF), Color(0xFF33B5FF)),
+  HomeTheme('pink', 'صورتی', Color(0xFF1B0714), Color(0xFF2B0C21), Color(0xFFA63A85), Color(0xFFFF4FA3), Color(0xFFFF8AC9)),
+  HomeTheme('red', 'قرمز', Color(0xFF170607), Color(0xFF27090D), Color(0xFFA63A44), Color(0xFFFF3B4E), Color(0xFFFF7D70)),
+  HomeTheme('yellow', 'زرد', Color(0xFF150F04), Color(0xFF251B07), Color(0xFF9A7A22), Color(0xFFFFC400), Color(0xFFFFE066)),
+  HomeTheme('green', 'سبز', Color(0xFF04120A), Color(0xFF082116), Color(0xFF278C59), Color(0xFF2BD576), Color(0xFF6BF0A8)),
+  HomeTheme('phosphor', 'سبز فسفری', Color(0xFF001207), Color(0xFF032112), Color(0xFF1F9E58), Color(0xFF39FF6A), Color(0xFFB0FFC9)),
+  HomeTheme('black', 'سیاه', Color(0xFF050507), Color(0xFF0E0E12), Color(0xFF3E434E), Color(0xFF9AA6B5), Color(0xFFE5EAF2)),
+];
+
+/// پالت صفحهٔ خانه: تم انتخابی‌کاربر روی P پایه سوار می‌شود؛ «آبی» یعنی بدون تغییر.
+P homeThemeP(HomeTheme t, P base) {
+  if (t.id == 'blue') return base;
+  return P(
+    t.bg,
+    t.card,
+    t.border,
+    Colors.white,
+    Color.lerp(Colors.white, t.accent2, 0.42)!,
+    t.accent,
+    t.accent2,
+  );
+}
+
+/// زمینهٔ صفحهٔ خانه: هر ویجتی زیر این اسکوپ باشد، P.of همان پالت تم را برمی‌گرداند.
+class HomeScope extends InheritedWidget {
+  final P p;
+  final HomeTheme theme;
+  const HomeScope({super.key, required this.p, required this.theme, required super.child});
+
+  static HomeScope? maybeOf(BuildContext c) => c.dependOnInheritedWidgetOfExactType<HomeScope>();
+
+  @override
+  bool updateShouldNotify(HomeScope old) => old.p != p || old.theme != theme;
 }
 
 class Store {
   static late SharedPreferences _p;
   static final ValueNotifier<ThemeMode> themeMode = ValueNotifier(ThemeMode.dark);
+  static final ValueNotifier<HomeTheme> homeTheme = ValueNotifier(kHomeThemes[0]);
+
+  /// ایندکس تم فعلی صفحهٔ خانه (برای انتخابگر تنظیمات)
+  static int get homeIdx {
+    final i = kHomeThemes.indexWhere((t) => t.id == homeTheme.value.id);
+    return i < 0 ? 0 : i;
+  }
+
+  static Future<void> setHomeTheme(int i) async {
+    final t = kHomeThemes[i < 0 || i >= kHomeThemes.length ? 0 : i];
+    homeTheme.value = t;
+    await _p.setString('home_theme', t.id);
+  }
   static final ValueNotifier<Map<String, dynamic>?> config = ValueNotifier(null);
   static final ValueNotifier<bool> fetched = ValueNotifier(false);
   // «بهینه‌سازی برنامه» پیش‌فرض روشن است (اندروید، ویندوز، مک و لینوکس)
@@ -124,6 +181,8 @@ class Store {
         : t == 'system'
             ? ThemeMode.system
             : ThemeMode.dark;
+    final htId = _p.getString('home_theme') ?? 'blue';
+    homeTheme.value = kHomeThemes.firstWhere((t) => t.id == htId, orElse: () => kHomeThemes[0]);
     // کانفیگ‌های سرور دیگر از فایل/کش خوانده نمی‌شوند؛ فقط زنده از دیتابیس
     await _p.remove('configs');
     final rawCustom = _p.getString('customConfigs');

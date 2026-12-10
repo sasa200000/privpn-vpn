@@ -378,46 +378,78 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final p = P.of(context);
     final wide = MediaQuery.sizeOf(context).width >= 800;
     final desk = wide && _isDesktopOS;
-    final pages = IndexedStack(index: _i, children: [
-      TickerMode(
-          enabled: _i == 0,
-          child: desk
-              ? DesktopHome(openSettings: () => Navigator.push(context, adaptiveRoute((_) => const SettingsPage())))
-              : HomePage(openSettings: () => Navigator.push(context, adaptiveRoute((_) => const SettingsPage())))),
-      const SizedBox.shrink(),
-      _seen.contains(2) ? TickerMode(enabled: _i == 2, child: const InfoPage()) : const SizedBox.shrink(),
-      _seen.contains(3) ? TickerMode(enabled: _i == 3, child: const FirefoxPage()) : const SizedBox.shrink(),
-    ]);
-    return Scaffold(
-      backgroundColor: p.bg,
-      extendBody: false,
-      body: AppBg(
-        child: Stack(children: [
-          if (_i == 0 && !desk) Positioned.fill(child: PrivpnFxBackdrop(style: FxStyle.home, accent: p.accent, accent2: p.accent2)),
-          if (_i == 0 && !desk)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: ValueListenableBuilder<VpnStatus>(
-                  valueListenable: VpnService.I.status,
-                  builder: (_, st, __) => DotMapHero(on: st.phase == Phase.on, busy: st.phase == Phase.connecting),
+    return ValueListenableBuilder<HomeTheme>(
+      valueListenable: Store.homeTheme,
+      builder: (context, ht, _) {
+        final hp = homeThemeP(ht, p);
+        final themed = ht.id != 'blue';
+        final pages = IndexedStack(index: _i, children: [
+          TickerMode(
+              enabled: _i == 0,
+              child: desk
+                  ? DesktopHome(openSettings: () => Navigator.push(context, adaptiveRoute((_) => const SettingsPage())))
+                  : HomeScope(
+                      p: hp,
+                      theme: ht,
+                      child: HomePage(openSettings: () => Navigator.push(context, adaptiveRoute((_) => const SettingsPage()))))),
+          const SizedBox.shrink(),
+          _seen.contains(2) ? TickerMode(enabled: _i == 2, child: const InfoPage()) : const SizedBox.shrink(),
+          _seen.contains(3) ? TickerMode(enabled: _i == 3, child: const FirefoxPage()) : const SizedBox.shrink(),
+        ]);
+        return Scaffold(
+          backgroundColor: p.bg,
+          extendBody: false,
+          body: AppBg(
+            child: Stack(children: [
+              // زمینهٔ تم‌دار فقط زیرصفحهٔ خانه؛ حالت پیش‌فرض «آبی» دست‌نخورده می‌ماند
+              if (_i == 0 && !desk && themed)
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color.lerp(ht.bg, Colors.white, 0.05)!,
+                          ht.bg,
+                          Color.lerp(ht.bg, Colors.black, 0.30)!,
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          Positioned.fill(child: wide
-            ? Row(children: [
-                DesktopSidebar(index: _i, onTap: _go),
-                Expanded(
-                  child: desk
-                      ? SafeArea(child: pages)
-                      : Center(
-                          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 980), child: SafeArea(child: pages)),
-                        ),
+              if (_i == 0 && !desk) Positioned.fill(child: PrivpnFxBackdrop(style: FxStyle.home, accent: hp.accent, accent2: hp.accent2)),
+              if (_i == 0 && !desk)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: ValueListenableBuilder<VpnStatus>(
+                      valueListenable: VpnService.I.status,
+                      builder: (_, st, __) => DotMapHero(
+                        on: st.phase == Phase.on,
+                        busy: st.phase == Phase.connecting,
+                        land: themed ? Color.lerp(const Color(0xFF8FA3C4), ht.accent2, 0.45) : null,
+                        accentColor: themed ? ht.accent : null,
+                      ),
+                    ),
+                  ),
                 ),
-              ])
-            : SafeArea(bottom: false, child: pages)),
-        ]),
-      ),
-      bottomNavigationBar: wide ? null : Container(color: p.bg, child: NavBar(index: _i, onTap: _go)),
+              Positioned.fill(child: wide
+                ? Row(children: [
+                    DesktopSidebar(index: _i, onTap: _go),
+                    Expanded(
+                      child: desk
+                          ? SafeArea(child: pages)
+                          : Center(
+                              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 980), child: SafeArea(child: pages)),
+                            ),
+                    ),
+                  ])
+                : SafeArea(bottom: false, child: pages)),
+            ]),
+          ),
+          bottomNavigationBar: wide ? null : Container(color: p.bg, child: NavBar(index: _i, onTap: _go)),
+        );
+      },
     );
   }
 }
@@ -779,12 +811,12 @@ class _HomePageState extends State<HomePage> {
                 width: 46,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF070B1E),
+                  color: Color.lerp(p.bg, Colors.black, 0.35),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFF3B6BFF).withOpacity(0.25)),
+                  border: Border.all(color: p.accent.withOpacity(0.25)),
                 ),
                 child: Icon(on ? Icons.check_rounded : Icons.keyboard_double_arrow_right_rounded,
-                    color: on ? const Color(0xFF29E07F) : const Color(0xFF3D7BFF), size: 28),
+                    color: on ? const Color(0xFF29E07F) : p.accent, size: 28)),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -2934,6 +2966,19 @@ class _AdvancedPageState extends State<AdvancedPage> {
             Text('شکلی که الان انتخاب کردی همین‌جا و همین‌طور دور دکمهٔ اتصال دیده می‌شود.',
                 style: TextStyle(color: P.of(context).sub, fontSize: 11.5, height: 1.6), textDirection: TextDirection.rtl),
           ]),
+        ),
+        STile(
+          icon: Icons.format_paint_rounded,
+          iconColor: const Color(0xFF33B5FF),
+          title: 'تم رنگی صفحهٔ خانه',
+          subtitle: 'پس‌زمینه، هاله‌ها، کارت‌ها و نقشهٔ صفحهٔ اول به رنگ انتخابی درمی‌آید',
+          value: kHomeThemes[Store.homeIdx].label,
+          onTap: () => _pick(
+              'تم رنگی صفحهٔ خانه',
+              [for (final t in kHomeThemes) t.label],
+              [for (var i = 0; i < kHomeThemes.length; i++) i],
+              Store.homeIdx,
+              Store.setHomeTheme),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),

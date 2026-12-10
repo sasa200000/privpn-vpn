@@ -68,7 +68,10 @@ class _DotGrid {
 class DotMapHero extends StatefulWidget {
   final bool on;
   final bool busy;
-  const DotMapHero({super.key, required this.on, required this.busy});
+  /// رنگ خاکی نقاط و رنگ برجسته‌سازی مقصد (null = رنگ پیش‌فرض آبی)
+  final Color? land;
+  final Color? accentColor;
+  const DotMapHero({super.key, required this.on, required this.busy, this.land, this.accentColor});
 
   @override
   State<DotMapHero> createState() => _DotMapHeroState();
@@ -362,6 +365,8 @@ class _MapPainter extends CustomPainter {
     final top = s._cLat + spanLat / 2;
     double px(double lon) => (lon - left) / span * w;
     double py(double lat) => (top - lat) / spanLat * h;
+    final land = s.widget.land ?? _kLand;
+    final acc = s.widget.accentColor ?? _kBlue;
 
     if (grid != null) {
       final spacing = _DotGrid.step / span * w;
@@ -403,11 +408,11 @@ class _MapPainter extends CustomPainter {
       const ops = [0.50, 0.40, 0.30, 0.22];
       const ks = [1.0, 0.88, 0.74, 0.6];
       for (var i = 3; i >= 0; i--) {
-        pts(landB[i], dotPaint(_kLand.withOpacity(ops[i]), ks[i]));
+        pts(landB[i], dotPaint(land.withOpacity(ops[i]), ks[i]));
       }
-      pts(homeDots, dotPaint(_kLand.withOpacity(0.78)));
+      pts(homeDots, dotPaint(land.withOpacity(0.78)));
       if (destDots.isNotEmpty) {
-        pts(destDots, dotPaint(Color.lerp(_kLand.withOpacity(0.5), _kBlue, s._hl)!.withOpacity(0.55 + 0.4 * s._hl)));
+        pts(destDots, dotPaint(Color.lerp(land.withOpacity(0.5), acc, s._hl)!.withOpacity(0.55 + 0.4 * s._hl)));
       }
     }
 
@@ -494,12 +499,12 @@ class _MapPainter extends CustomPainter {
 
     // لوکیشن قبلی (خانه)
     if (hp != null) {
-      final color = s.widget.busy ? _kAmber : (dest != null ? Colors.white.withOpacity(0.85) : _kLand);
+      final color = s.widget.busy ? _kAmber : (dest != null ? Colors.white.withOpacity(0.85) : land);
       marker(hp, color, 0);
     }
     // لوکیشن جدید
     if (dp != null && dest != null && (s._link > 0.35 || home == null)) {
-      marker(dp, _kBlue, 0.4);
+      marker(dp, acc, 0.4);
     } else if (dp != null && s._rDest != null && s._ret > 0.05) {
       marker(dp, _kRed, 0.4);
     }

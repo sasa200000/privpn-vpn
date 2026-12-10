@@ -456,8 +456,6 @@ class _SlideSwitchState extends State<SlideSwitch> with SingleTickerProviderStat
   static const double k = 76;
   static const double maxX = w - k - 12;
   static const Color green = Color(0xFF29E07F);
-  static const Color neon = Color(0xFF2F7BFF);
-  static const Color cyan = Color(0xFF52D6FF);
   final ValueNotifier<double> _drag = ValueNotifier(0);
   bool _dragging = false;
   // بعد از کشیدن/لمس، تا شروع واقعی اتصال دکمه همان‌جا (سمت اتصال) می‌ماند و برنمی‌گردد
@@ -518,8 +516,9 @@ class _SlideSwitchState extends State<SlideSwitch> with SingleTickerProviderStat
     final on = widget.on;
     final working = widget.busy || _pending;
     final target = (on || working) ? 0.0 : maxX;
-    final glow = on ? green : neon;
-    final edge = on ? green : cyan;
+    final p = P.of(context);
+    final glow = on ? green : p.accent;
+    final edge = on ? green : Color.lerp(p.accent2, Colors.white, 0.30)!;
     final dance = lightDanceEnabled();
     // وقتی رقص نور روشن و متصل هستیم، با هر تیک کنترلر بازبینی کن تا رنگ بچرخد
     final rail = RepaintBoundary(
@@ -1220,10 +1219,19 @@ class HeaderWave extends StatelessWidget {
   const HeaderWave({super.key});
 
   @override
-  Widget build(BuildContext context) => RepaintBoundary(child: CustomPaint(painter: _WavePainter(), size: Size.infinite));
+  Widget build(BuildContext context) {
+    final t = HomeScope.maybeOf(context)?.theme;
+    final colors = (t == null || t.id == 'blue')
+        ? const [Color(0xFF2A6BFF), Color(0xFF7A3CFF), Color(0xFFB04CFF)]
+        : <Color>[t.accent, Color.lerp(t.accent, t.accent2, 0.5)!, t.accent2];
+    return RepaintBoundary(child: CustomPaint(painter: _WavePainter(colors), size: Size.infinite));
+  }
 }
 
 class _WavePainter extends CustomPainter {
+  final List<Color> colors;
+  _WavePainter(this.colors);
+
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
@@ -1231,7 +1239,7 @@ class _WavePainter extends CustomPainter {
       ..moveTo(-10, h * 0.78)
       ..cubicTo(w * 0.18, h * 1.05, w * 0.30, h * 0.18, w * 0.52, h * 0.34)
       ..cubicTo(w * 0.72, h * 0.50, w * 0.82, h * 0.98, w + 10, h * 0.62);
-    final shader = const LinearGradient(colors: [Color(0xFF2A6BFF), Color(0xFF7A3CFF), Color(0xFFB04CFF)]).createShader(Rect.fromLTWH(0, 0, w, h));
+    final shader = LinearGradient(colors: colors).createShader(Rect.fromLTWH(0, 0, w, h));
     for (final e in const [[9.0, 0.06], [5.0, 0.12], [2.0, 0.55]]) {
       canvas.drawPath(
         path,
@@ -1251,12 +1259,12 @@ class _WavePainter extends CustomPainter {
         final x = w * (c + 0.5) / cols;
         final y = h * (0.62 + r * 0.075);
         final fade = (1 - r / rows) * (0.25 + 0.75 * (c / cols));
-        dp.color = Color.lerp(const Color(0xFF3A7BFF), const Color(0xFF9A4CFF), c / cols)!.withOpacity(0.55 * fade);
+        dp.color = Color.lerp(colors[0], colors[2], c / cols)!.withOpacity(0.55 * fade);
         canvas.drawCircle(Offset(x, y), 1.5 - r * 0.15, dp);
       }
     }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter old) => false;
+  bool shouldRepaint(covariant _WavePainter old) => old.colors != colors;
 }
