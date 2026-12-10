@@ -26,7 +26,10 @@ on:
       linux_arm64:
         description: Build Linux arm64 (needs a public repository)
         type: boolean
-        default: true
+        # Flutter هیچ آرشیو SDK لینوکس arm64 منتشر نمی‌کند (releases_linux_arm64.json = 404)
+        # و flutter-action روی ubuntu-24.04-arm با "Unable to determine Flutter version" می‌شکست؛
+        # تا Google آرشیو arm64 منتشر کند، پیش‌فرض خاموش است.
+        default: false
       macos:
         description: Build macOS (universal; macOS runner = 10x minutes, keep off unless needed)
         type: boolean
@@ -430,14 +433,14 @@ jobs:
           Push-Location 'client/third_party/privpn-core/core'
           try {
             $env:APP_VERSION = '1.0.0'
-            go generate ./cmd/privpn-vpn-core
+            go generate ./cmd/nexora-vpn-core
             if ($LASTEXITCODE -ne 0) { throw 'go generate failed (Firefox core)' }
-            go generate ./cmd/privpn-vpn-tun
+            go generate ./cmd/nexora-vpn-tun
             if ($LASTEXITCODE -ne 0) { throw 'go generate failed (Firefox TUN)' }
             $flags = '-s -w -X privpn.app/vpn-client/core/internal/version.Current=1.0.0'
-            go build -trimpath -ldflags $flags -o (Join-Path $destination 'privpn-vpn-core.exe') ./cmd/privpn-vpn-core
+            go build -trimpath -ldflags $flags -o (Join-Path $destination 'privpn-vpn-core.exe') ./cmd/nexora-vpn-core
             if ($LASTEXITCODE -ne 0) { throw 'Go build failed (Firefox core)' }
-            go build -tags with_gvisor -trimpath -ldflags ($flags + ' -H windowsgui') -o (Join-Path $destination 'privpn-vpn-tun.exe') ./cmd/privpn-vpn-tun
+            go build -tags with_gvisor -trimpath -ldflags ($flags + ' -H windowsgui') -o (Join-Path $destination 'privpn-vpn-tun.exe') ./cmd/nexora-vpn-tun
             if ($LASTEXITCODE -ne 0) { throw 'Go build failed (Firefox TUN service)' }
           } finally {
             Remove-Item Env:APP_VERSION -ErrorAction SilentlyContinue
@@ -563,7 +566,7 @@ jobs:
           set -euo pipefail
           mkdir -p firefox-core-build
           cd client/third_party/privpn-core/core
-          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X privpn.app/vpn-client/core/internal/version.Current=1.0.0" -o "$GITHUB_WORKSPACE/firefox-core-build/privpn-vpn-core" ./cmd/privpn-vpn-core
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X privpn.app/vpn-client/core/internal/version.Current=1.0.0" -o "$GITHUB_WORKSPACE/firefox-core-build/privpn-vpn-core" ./cmd/nexora-vpn-core
       - name: Build
         shell: bash
         run: |
@@ -588,7 +591,7 @@ jobs:
           cp tools/privpn_icon.png "$B/privpn_icon.png"
           mkdir -p out/PrivpnVPN-Linux
           cp -r "$B"/. out/PrivpnVPN-Linux/
-          tar -czf out/PrivpnVPN-Linux-amd64.tar.gz -C out NexoraVPN-Linux
+          tar -czf out/PrivpnVPN-Linux-amd64.tar.gz -C out PrivpnVPN-Linux
           rm -rf out/PrivpnVPN-Linux
       - uses: actions/upload-artifact@v4
         continue-on-error: true
@@ -667,7 +670,7 @@ jobs:
           set -euo pipefail
           mkdir -p firefox-core-build
           cd client/third_party/privpn-core/core
-          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X privpn.app/vpn-client/core/internal/version.Current=1.0.0" -o "$GITHUB_WORKSPACE/firefox-core-build/privpn-vpn-core" ./cmd/privpn-vpn-core
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X privpn.app/vpn-client/core/internal/version.Current=1.0.0" -o "$GITHUB_WORKSPACE/firefox-core-build/privpn-vpn-core" ./cmd/nexora-vpn-core
       - name: Build
         shell: bash
         run: |
@@ -692,7 +695,7 @@ jobs:
           cp tools/privpn_icon.png "$B/privpn_icon.png"
           mkdir -p out/PrivpnVPN-Linux
           cp -r "$B"/. out/PrivpnVPN-Linux/
-          tar -czf out/PrivpnVPN-Linux-arm64.tar.gz -C out NexoraVPN-Linux
+          tar -czf out/PrivpnVPN-Linux-arm64.tar.gz -C out PrivpnVPN-Linux
           rm -rf out/PrivpnVPN-Linux
       - uses: actions/upload-artifact@v4
         continue-on-error: true
@@ -766,8 +769,8 @@ jobs:
           mkdir -p firefox-core-build
           cd client/third_party/privpn-core/core
           FLAGS="-s -w -X privpn.app/vpn-client/core/internal/version.Current=1.0.0"
-          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "$FLAGS" -o "$GITHUB_WORKSPACE/firefox-core-build/core-arm64" ./cmd/privpn-vpn-core
-          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "$FLAGS" -o "$GITHUB_WORKSPACE/firefox-core-build/core-amd64" ./cmd/privpn-vpn-core
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "$FLAGS" -o "$GITHUB_WORKSPACE/firefox-core-build/core-arm64" ./cmd/nexora-vpn-core
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "$FLAGS" -o "$GITHUB_WORKSPACE/firefox-core-build/core-amd64" ./cmd/nexora-vpn-core
           cd "$GITHUB_WORKSPACE/firefox-core-build"
           lipo -create core-arm64 core-amd64 -output privpn-vpn-core
           chmod +x privpn-vpn-core
