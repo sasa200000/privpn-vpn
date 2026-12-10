@@ -19,7 +19,6 @@ import 'store.dart';
 
 AudioPlayer? _p;
 bool _pending = false;
-bool _started = false;
 Future<void>? _warming;
 
 /// آیا صدای اتصال روشن است؟
