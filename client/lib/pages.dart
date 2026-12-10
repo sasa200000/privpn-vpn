@@ -2938,6 +2938,7 @@ class _AdvancedPageState extends State<AdvancedPage> {
       'autoOff: ${Store.autoOffHours}h  usageAlert: ${Store.usageAlertMb}MB  confirmDisconnect: ${Store.confirmDisconnect}',
       'upstream: ${Store.upstreamProxyEnabled}  lite: ${Store.lite.value}',
       'syncError: ${Api.lastSyncError}',
+      'libsingbox: ${VpnService.I.coreDiag}',
       'connLog: ${(al.length > 10 ? al.sublist(al.length - 10) : al).join(' | ').replaceAll('\n', ' ')}',
     ].join('\n');
     await Clipboard.setData(ClipboardData(text: txt));

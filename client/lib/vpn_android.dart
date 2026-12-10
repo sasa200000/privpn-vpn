@@ -168,8 +168,21 @@ class AndroidVpn {
         }
       } catch (_) {}
     }
-    libDiag = c.isEmpty ? 'هیچ مسیری از /proc/self/maps پیدا نشد' : 'بررسی‌شده: ${c.take(4).join(' ، ')}';
+    // برای گزارش تشخیصی: محتوای هر پوشه تا معلوم شود آیا اصلاً extract شده یا نه
+    libDiag = c.isEmpty
+        ? 'هیچ مسیری از /proc/self/maps پیدا نشد'
+        : 'بررسی‌شده: ${c.take(4).map((d) => '$d [${_dirSample(d)}]').join(' ، ')}';
     return c.isEmpty ? null : c.first;
+  }
+
+  /// نمونهٔ محتوای پوشهٔ کتابخانه‌ها (برای فهمیدن وضعیت extract روی دستگاه)
+  static String _dirSample(String d) {
+    try {
+      final e = Directory(d).listSync().take(4).map((x) => x.path.split('/').last).join(',');
+      return e.isEmpty ? 'خالی' : e;
+    } catch (_) {
+      return 'بدون دسترسی';
+    }
   }
 
   /// مسیر قابل‌اجرای sing-box داخل APK (null = در این APK نیست)

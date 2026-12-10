@@ -960,9 +960,13 @@ class VpnService with WidgetsBindingObserver {
     final sw = Stopwatch()..start();
     final r = await _attemptCore(cfg);
     final t = '${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)}s';
-    _alog(r == null ? 'نتیجه: متصل شد ($t)' : 'نتیجه: ناموفق [$r] ${connReasonFa(r)} ($t)');
+    final why = r == null || lastError.trim().isEmpty ? '' : ' • ${lastError.trim()}';
+    _alog(r == null ? 'نتیجه: متصل شد ($t)' : 'نتیجه: ناموفق [$r] ${connReasonFa(r)}$why ($t)');
     return r;
   }
+
+  /// خلاصهٔ وضعیت مسیریابی هستهٔ sing-box برای گزارش تشخیصی (مسیر + دیاگنوستیک extract)
+  String get coreDiag => 'singbox=${AndroidVpn.singboxPath ?? 'یافت‌نشد'} • ${AndroidVpn.libDiag}';
 
   Future<String?> _attemptCore(Map<String, dynamic> cfg) async {
     final link = '${cfg['link']}';
