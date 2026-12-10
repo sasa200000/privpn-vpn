@@ -816,7 +816,7 @@ class _HomePageState extends State<HomePage> {
                   border: Border.all(color: p.accent.withOpacity(0.25)),
                 ),
                 child: Icon(on ? Icons.check_rounded : Icons.keyboard_double_arrow_right_rounded,
-                    color: on ? const Color(0xFF29E07F) : p.accent, size: 28)),
+                    color: on ? const Color(0xFF29E07F) : p.accent, size: 28),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -3111,7 +3111,7 @@ class _AdvancedPageState extends State<AdvancedPage> {
           onTap: () => _pick(
               'صدای اتصال',
               [...kConnectSoundLabels, 'خاموش'],
-              [...kConnectSoundLabels.indices.toList(), -1],
+              [...List<int>.generate(kConnectSoundLabels.length, (i) => i), -1],
               Store.getBool('sound_on', true) ? soundTypeIndex() : -1,
               (v) async {
                 if (v < 0) {
