@@ -1195,22 +1195,38 @@ class VpnService with WidgetsBindingObserver {
     if (InternetAddress.tryParse(h) != null) return l;
     final c = _ipCache[h];
     if (c != null) return l.withServerIp(c);
-    String? ip;
-    try {
-      final r = await InternetAddress.lookup(h, type: InternetAddressType.IPv4).timeout(const Duration(seconds: 5));
-      if (r.isNotEmpty) ip = r.first.address;
-    } catch (_) {}
-    if (ip == null) {
-      for (final u in const ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query']) {
-        final id = Random().nextInt(65534) + 1;
-        final a = await dohPost(u, dnsQuery(h, 1, id), timeoutMs: 3000);
-        if (a != null) ip = _firstA(a);
-        if (ip != null) break;
+    // WARP: اول IP شناخته‌شدهٔ کلودفلر — DNS ممکن است مسدود/خراب باشد یا فقط
+    // AAAA (IPv6 ناقص) برگرداند؛ در هر دو حالت پینگ/اتصال وارپ می‌مرد.
+    String? ip = _knownWarpIp(h);
+    if (ip != null) {
+      _alog('WARP: بدون DNS، از IP شناخته‌شده $ip استفاده شد');
+    } else {
+      try {
+        final r = await InternetAddress.lookup(h, type: InternetAddressType.IPv4).timeout(const Duration(seconds: 5));
+        if (r.isNotEmpty) ip = r.first.address;
+      } catch (_) {}
+      if (ip == null) {
+        for (final u in const ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query']) {
+          final id = Random().nextInt(65534) + 1;
+          final a = await dohPost(u, dnsQuery(h, 1, id), timeoutMs: 3000);
+          if (a != null) ip = _firstA(a);
+          if (ip != null) break;
+        }
       }
+      if (ip == null) return null;
     }
     if (ip == null) return null;
     _ipCache[h] = ip;
     return l.withServerIp(ip);
+  }
+
+  /// IP آنی‌کست Cloudflare WARP — بدون وابستگی به DNS دستگاه
+  static String? _knownWarpIp(String host) {
+    final h = host.toLowerCase();
+    if (h == 'engage.cloudflareclient.com' || h.endsWith('.cloudflareclient.com')) {
+      return '162.159.192.1'; // تست‌شده: پاسخ 204 از همین IP
+    }
+    return null;
   }
 
   String? _firstA(Uint8List a) {
