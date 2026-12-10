@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'updater.dart';
+import 'light_dance.dart';
 
 // ---------------------------------------------------------------- پیکسل‌آرت
 
@@ -178,11 +179,12 @@ String _fa(Object v) {
 }
 
 class _PixelButton extends StatelessWidget {
-  const _PixelButton({required this.label, required this.onTap, this.color = _blue, this.sub});
+  const _PixelButton({required this.label, required this.onTap, this.color = _blue, this.sub, this.labelColor});
   final String label;
   final String? sub;
   final VoidCallback onTap;
   final Color color;
+  final Color? labelColor;
 
   @override
   Widget build(BuildContext context) {
@@ -196,8 +198,15 @@ class _PixelButton extends StatelessWidget {
           boxShadow: const [BoxShadow(color: _ink, offset: Offset(5, 5), blurRadius: 0)],
         ),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(label, textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w800, fontSize: 15, color: Colors.white)),
-          if (sub != null) Text(sub!, style: _pixel(9, color: Colors.white70)),
+          Text(label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontFamily: 'Vazirmatn',
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
+                  color: labelColor ?? Colors.white)),
+          if (sub != null)
+            Text(sub!, style: _pixel(9, color: (labelColor ?? Colors.white).withOpacity(0.7))),
         ]),
       ),
     );
@@ -249,10 +258,16 @@ class _UpdatePageState extends State<UpdatePage> {
   String _error = '';
   String _hint = '';
   Timer? _poll;
+  // تغییر رنگ هر ثانیه: ادمک پیکسلی و متن دکمهٔ نصب
+  int _hue = 0;
+  Timer? _hueTimer;
 
   @override
   void initState() {
     super.initState();
+    _hueTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _hue = (_hue + 1) % kDanceColors.length);
+    });
     if (!Updater.supported) {
       _s = _U.unsupported;
     } else {
@@ -264,6 +279,7 @@ class _UpdatePageState extends State<UpdatePage> {
   void dispose() {
     // دانلود عمداً متوقف نمی‌شود: Foreground Service در پس‌زمینه ادامه می‌دهد.
     _poll?.cancel();
+    _hueTimer?.cancel();
     super.dispose();
   }
 
@@ -429,7 +445,11 @@ class _UpdatePageState extends State<UpdatePage> {
       );
 
   List<Widget> _content() {
-    final girl = const PixelGirl(size: 220);
+    // ادمک پیکسلی: هر ثانیه یکی از رنگ‌های رقص نور (hue بدون دست زدن به سایه‌ها)
+    final girl = ColorFiltered(
+      colorFilter: ColorFilter.mode(kDanceColors[_hue], BlendMode.hue),
+      child: const PixelGirl(size: 220),
+    );
     switch (_s) {
       case _U.checking:
         return [girl, const SizedBox(height: 18), _title('Checking for updates...'), _fa14('در حال چک کردن…')];
@@ -484,7 +504,7 @@ class _UpdatePageState extends State<UpdatePage> {
           _title('Download complete!', color: _cyan),
           _fa14('به‌روزرسانی تکمیل شد'),
           const SizedBox(height: 18),
-          _PixelButton(label: 'اینستال', sub: 'Install', onTap: _install),
+          _PixelButton(label: 'نصب', onTap: _install, labelColor: kDanceColors[_hue]),
           if (_hint.isNotEmpty) _fa14(_hint, color: const Color(0xFF8FA6CC)),
         ];
       case _U.error:
