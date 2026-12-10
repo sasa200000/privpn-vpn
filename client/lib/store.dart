@@ -342,7 +342,7 @@ class Store {
   static Future<void> setAutoTimezoneSync(bool v) => _p.setBool('auto_timezone_sync', v);
 
   static Future<void> resetSettings() async {
-    for (final k in ['autoConnect', 'notif', 'battery', 'system', 'advNotif', 'serverId', 'theme', 'lite2', 'lite3', 'stealth_fragment', 'upstream_proxy', 'upstream_proxy_on', 'auto_timezone_sync', 'confirm_disconnect', 'auto_off_h', 'usage_alert_mb', 'share_name', 'haptic', 'show_traffic', 'remind_h', 'total_cap_gb', 'monthly_reset', 'st_reset_at', 'dns_choice', 'block_quic', 'block_torrent', 'block_stun', 'mux_on']) {
+    for (final k in ['autoConnect', 'notif', 'battery', 'system', 'advNotif', 'serverId', 'theme', 'lite2', 'lite3', 'stealth_fragment', 'upstream_proxy', 'upstream_proxy_on', 'auto_timezone_sync', 'confirm_disconnect', 'auto_off_h', 'usage_alert_mb', 'share_name', 'haptic', 'sound_on', 'show_traffic', 'remind_h', 'total_cap_gb', 'monthly_reset', 'st_reset_at', 'dns_choice', 'block_quic', 'block_torrent', 'block_stun', 'mux_on']) {
       await _p.remove(k);
     }
     themeMode.value = ThemeMode.dark;

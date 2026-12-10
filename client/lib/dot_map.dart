@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -5,13 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'api.dart';
 import 'geo_atlas.dart';
+import 'light_dance.dart';
 import 'store.dart';
 import 'vpn_service.dart';
 
 const Color _kLand = Color(0xFF8FA3C4);
 const Color _kBlue = Color(0xFF3D7BFF);
 const Color _kAmber = Color(0xFFFFC53D);
-const Color _kGreen = Color(0xFF29E07F);
 const Color _kRed = Color(0xFFFF4D5A);
 
 /// شبکه‌ی نقطه‌ای خشکی (هر خانه ۱٫۵ درجه) که یک‌بار از مرز کشورها ساخته می‌شود.
@@ -86,6 +87,10 @@ class _DotMapHeroState extends State<DotMapHero> with SingleTickerProviderStateM
   // مبدأ و مقصد
   String _homeCode = '';
   String _destCode = '';
+  // آخرین مقصد/مبدأ شناخته‌شده تا خط روی نقشه هیچ‌وقت یک‌دفعه ناپدید نشود
+  String _lastDestCode = '';
+  int _geoTries = 0;
+  bool _geoQueued = false;
   _Pt? _home, _dest;
   int _homeIdx = -1, _destIdx = -1;
   _DotGrid? _grid;
@@ -181,26 +186,35 @@ class _DotMapHeroState extends State<DotMapHero> with SingleTickerProviderStateM
   void _onState() {
     final atlas = GeoAtlas.ready.value;
     if (atlas == null) return;
-    _destCode = widget.on ? _currentDestCode() : '';
-    // اگر بعد از اتصال کشور خروجی با کشور «خانه» یکی بود، مبدأ معتبر نبوده؛ پاکش کن.
-    if (widget.on && _destCode.isNotEmpty && _destCode == _homeCode.toUpperCase()) {
-      _homeCode = '';
-      Store.setStr('homeGeoCode', '');
+    // حین «در حال اتصال» (busy) هم مقصد لازم است تا خط نقشه همیشه کشیده شود
+    final active = widget.on || widget.busy;
+    _destCode = active ? _currentDestCode() : '';
+    if (_destCode.length == 2) {
+      _lastDestCode = _destCode;
+      _geoTries = 0;
+    } else if (active && _lastDestCode.length == 2) {
+      _destCode = _lastDestCode;
+    } else if (active) {
+      _queueDestGeo(); // کد مقصد هنوز معلوم نیست (مثلاً WARP/کانفیگ دلخواه)؛ از روی میزبان پیدا کن
     }
     final h0 = _pt(atlas, _homeCode);
     if (h0 != null) {
       _home = h0;
       _lastHome = h0;
-    } else if (widget.on && _lastHome != null && _link > 0.001) {
-      // لوکیشن مبدأ لحظه‌ای گم شد؛ تا وقتی متصلیم خط را نگه دار
+    } else if (active && _lastHome != null) {
+      // لوکیشن مبدأ لحظه‌ای گم شد؛ تا وقتی فعالیم خط را نگه دار
       _home = _lastHome;
+    } else if (active) {
+      // آخرین راه‌حل: مبدأ پیش‌فرض تا خط همیشه (موقع اتصال) دیده شود
+      _home = _pt(atlas, 'IR');
+      if (_home != null) _lastHome = _home;
     } else {
       _home = null;
     }
-    var nd = widget.on ? _pt(atlas, _destCode) : null;
-    // مقصد را تا وقتی متصل هستیم نگه دار (اگر geo لحظه‌ای خالی شد، خط یک‌دفعه نپرد)
-    if (widget.on && nd == null && _dest != null) nd = _dest;
-    if (!widget.on && _dest != null && _link > 0.05) {
+    var nd = active ? _pt(atlas, _destCode) : null;
+    // مقصد را تا وقتی فعال هستیم نگه دار (اگر geo لحظه‌ای خالی شد، خط یک‌دفعه نپرد)
+    if (active && nd == null && _dest != null) nd = _dest;
+    if (!active && _dest != null && _link > 0.05) {
       // قطع شد: خط قرمز به‌آرامی از مقصد به مبدأ برمی‌گردد
       _rDest = _dest;
       _rHome = _home ?? _lastHome;
@@ -215,6 +229,24 @@ class _DotMapHeroState extends State<DotMapHero> with SingleTickerProviderStateM
     _dest = nd;
     _homeIdx = _home?.idx ?? -1;
     _destIdx = _dest?.idx ?? -1;
+  }
+
+  /// کد کشور مقصد را از روی میزبان کانفیگ پیدا می‌کند (برای کانفیگ‌های دلخواه مثل WARP)
+  /// تا خط نقشه موقع اتصال همیشه مقصدی برای کشیدن داشته باشد.
+  void _queueDestGeo() {
+    if (_geoQueued || _geoTries >= 3) return;
+    _geoQueued = true;
+    _geoTries++;
+    unawaited(_resolveDestGeo());
+  }
+
+  Future<void> _resolveDestGeo() async {
+    try {
+      await Api.fillGeo();
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    _geoQueued = false;
+    if (mounted) _onState();
   }
 
   void _onTick(Duration d) {
@@ -253,11 +285,12 @@ class _DotMapHeroState extends State<DotMapHero> with SingleTickerProviderStateM
       _cLat += (tLat - _cLat) * k;
       _span += (tSpan - _span) * k;
     }
-    // مسیر و هایلایت
-    final wantLink = (widget.on && h != null && de != null) ? 1.0 : 0.0;
+    // مسیر و هایلایت — موقع «در حال اتصال» و «متصل» همیشه کشیده شود
+    final active = widget.on || widget.busy;
+    final wantLink = (active && h != null && de != null) ? 1.0 : 0.0;
     _link += (wantLink - _link).clamp(-dt / 5.0, dt / 5.0).toDouble();
     _link = _link.clamp(0.0, 1.0).toDouble();
-    final wantHl = (widget.on && de != null && (h == null || _link > 0.85)) ? 1.0 : 0.0;
+    final wantHl = (active && de != null && (h == null || _link > 0.85)) ? 1.0 : 0.0;
     _hl += (wantHl - _hl).clamp(-dt / 0.4, dt / 0.8).toDouble();
     _hl = _hl.clamp(0.0, 1.0).toDouble();
     if (_rDest != null) {
@@ -389,7 +422,10 @@ class _MapPainter extends CustomPainter {
     if (home != null && rdest != null && (s._link > 0.001 || s._ret > 0.001)) {
       final dLon = _wrap(rdest.lon - home.lon);
       final a = Offset(px(home.lon), py(home.lat));
-      final b = Offset(px(home.lon + dLon), py(rdest.lat));
+      var b = Offset(px(home.lon + dLon), py(rdest.lat));
+      // اگر مبدأ و مقصد خیلی به‌هم نزدیک‌اند (مثلاً یک کشور)، کمان را کمی باز می‌کنیم
+      // تا خط همیشه دیده شود و دو نشانگر روی هم نیفتند.
+      if ((b - a).distance < 72) b = a + const Offset(72, -34);
       final dist = (b - a).distance;
       // کمان نرم و تمیز (بزیه): همیشه رو به بالا، بدون پیچ‌وخم
       final lift = (dist * 0.20).clamp(8.0, 64.0).toDouble();
@@ -440,7 +476,11 @@ class _MapPainter extends CustomPainter {
         }
       }
 
-      if (s._link > 0.001) draw(s._link, _kGreen, s._link >= 0.999);
+      // رنگ خط: هر ثانیه یک‌بار در تمام طیف «رقص نور» عوض می‌شود
+      final nc = kDanceColors.length;
+      final sec = t.floor();
+      final col = Color.lerp(kDanceColors[sec % nc], kDanceColors[(sec + 1) % nc], t - sec)!;
+      if (s._link > 0.001) draw(s._link, col, s._link >= 0.999);
       if (s._ret > 0.001) draw(s._ret, _kRed, false);
     }
 
@@ -458,7 +498,7 @@ class _MapPainter extends CustomPainter {
       marker(hp, color, 0);
     }
     // لوکیشن جدید
-    if (dp != null && dest != null && (s._link > 0.9 || home == null)) {
+    if (dp != null && dest != null && (s._link > 0.35 || home == null)) {
       marker(dp, _kBlue, 0.4);
     } else if (dp != null && s._rDest != null && s._ret > 0.05) {
       marker(dp, _kRed, 0.4);

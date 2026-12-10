@@ -22,6 +22,7 @@ import 'geo_atlas.dart';
 import 'fx_backdrop.dart';
 import 'light_dance.dart';
 import 'privpn_logo.dart';
+import 'sfx.dart';
 import 'store.dart';
 import 'traffic_card.dart';
 import 'update_page.dart';
@@ -2924,6 +2925,17 @@ class _AdvancedPageState extends State<AdvancedPage> {
               (v) => Store.setInt('light_dance_mode', v)),
         ),
         Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('پیش‌زندهٔ زنده', style: TextStyle(color: P.of(context).sub, fontSize: 12, fontWeight: FontWeight.w700), textDirection: TextDirection.rtl),
+            const SizedBox(height: 8),
+            const Center(child: LightDancePreview()),
+            const SizedBox(height: 6),
+            Text('شکلی که الان انتخاب کردی همین‌جا و همین‌طور دور دکمهٔ اتصال دیده می‌شود.',
+                style: TextStyle(color: P.of(context).sub, fontSize: 11.5, height: 1.6), textDirection: TextDirection.rtl),
+          ]),
+        ),
+        Padding(
           padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
@@ -3029,6 +3041,19 @@ class _AdvancedPageState extends State<AdvancedPage> {
       const SSection('ظاهر و عملکرد'),
       SCard(children: [
         _sw(Icons.vibration_rounded, const Color(0xFF8E5BFF), 'لرزش هنگام اتصال و قطع', 'با وصل یا قطع شدن VPN، دستگاه یک بار می‌لرزد (موبایل)', 'haptic', true),
+        STile(
+          icon: Icons.volume_up_rounded,
+          iconColor: const Color(0xFF29E07F),
+          title: 'صدای اتصال',
+          subtitle: 'با وصل شدن VPN یک صدای کوتاه پخش می‌شود (برای شنیدن، کلید را روشن کن)',
+          trailing: SToggle(
+              value: Store.getBool('sound_on', true),
+              onChanged: (v) async {
+                await Store.setBool('sound_on', v);
+                if (v) previewConnectSound();
+                if (mounted) setState(() {});
+              }),
+        ),
         STile(
           icon: Icons.palette_rounded,
           iconColor: Colors.pinkAccent,

@@ -20,6 +20,7 @@ dependencies:
   file_picker: ^8.3.7
   android_intent_plus: ^5.2.0
   google_mlkit_text_recognition: '>=0.13.0 <1.0.0'
+  audioplayers: ^6.5.2
 
 flutter:
   uses-material-design: true
@@ -29,3 +30,4 @@ flutter:
     - assets/privpn_logo.svg
     - assets/geo/
     - assets/relay/
+    - assets/sounds/

@@ -609,7 +609,7 @@ class Api {
       final list = Store.configs.value;
       final need = [
         for (final c in list)
-          if ('${c['country'] ?? ''}'.isEmpty) c
+          if ('${c['country'] ?? ''}'.isEmpty || '${c['code'] ?? ''}'.length != 2) c
       ];
       if (need.isEmpty) return;
       final cache = Store.geoCache;
@@ -634,10 +634,15 @@ class Api {
         final x = Map<String, dynamic>.from(c);
         final g = cache[hostOf('${c['link']}')];
         var ch = false;
-        if ('${x['country'] ?? ''}'.isEmpty && g is List && g.length == 2) {
-          x['country'] = '${g[0]}';
-          x['code'] = '${g[1]}';
-          ch = true;
+        if (g is List && g.length == 2) {
+          if ('${x['country'] ?? ''}'.isEmpty) {
+            x['country'] = '${g[0]}';
+            ch = true;
+          }
+          if ('${x['code'] ?? ''}'.length != 2 && '${g[1]}'.length == 2) {
+            x['code'] = '${g[1]}';
+            ch = true;
+          }
         }
         if (Store.isCustom(c)) {
           if (ch) customChanged.add(x);

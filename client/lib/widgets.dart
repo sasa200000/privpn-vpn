@@ -525,7 +525,7 @@ class _SlideSwitchState extends State<SlideSwitch> with SingleTickerProviderStat
     final rail = RepaintBoundary(
       child: _danceRebuild(
         enabled: dance && on,
-        child: Directionality(
+        build: () => Directionality(
           textDirection: TextDirection.ltr,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
           // حلقه‌ی رقص نور رنگین‌کمانی دورتادور دکمه (فقط بعد از اتصال)
@@ -655,11 +655,13 @@ class _SlideSwitchState extends State<SlideSwitch> with SingleTickerProviderStat
     return rail;
   }
 
-  /// اگر فعال باشد، ویجت را با هر تیک کنترلرِ رقص نور دوباره می‌سازد تا
-  /// رنگ هاله (borderGlow) هر ثانیه روی صفحه بیاید.
-  Widget _danceRebuild({required bool enabled, required Widget child}) {
-    if (!enabled) return child;
-    return AnimatedBuilder(animation: _danceCtl, builder: (_, __) => child);
+  /// اگر فعال باشد، زیردرخت را با هر تیک کنترلرِ رقص نور دوباره می‌سازد تا
+  /// رنگ هاله (borderGlow) و شکل انتخابی «رقص نور» هر لحظه روی صفحه بیاید.
+  /// مهم: پارامتر باید «بساز» (closure) باشد نه ویجت آماده؛ اگر همان نمونهی
+  /// قبلی برگردانده شود Flutter زیردرخت را اصلاً بازسازی نمی‌کند و حلقه ثابت می‌ماند.
+  Widget _danceRebuild({required bool enabled, required Widget Function() build}) {
+    if (!enabled) return build();
+    return AnimatedBuilder(animation: _danceCtl, builder: (_, __) => build());
   }
 }
 

@@ -246,6 +246,79 @@ class _DancingBorderBoxState extends State<DancingBorderBox>
   }
 }
 
+/// پیش‌زندهٔ زندهٔ شکل رقص نور برای صفحهٔ تنظیمات:
+/// همان حلقه‌ای که دور دکمهٔ اتصال می‌افتد، اینجا هم دیده می‌شود تا
+/// با عوض کردن «شکل رقص نور» بلافاصله تفاوت را ببینی.
+class LightDancePreview extends StatefulWidget {
+  final double width;
+  final double height;
+  final Duration interval;
+  const LightDancePreview({
+    super.key,
+    this.width = 172,
+    this.height = 62,
+    this.interval = const Duration(seconds: 1),
+  });
+
+  @override
+  State<LightDancePreview> createState() => _LightDancePreviewState();
+}
+
+class _LightDancePreviewState extends State<LightDancePreview>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctl =
+      AnimationController(vsync: this, duration: widget.interval)..repeat();
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.height / 2;
+    Widget ring(double t) => Container(
+          width: widget.width,
+          height: widget.height,
+          padding: const EdgeInsets.all(7),
+          decoration: danceRingDecoration(
+            mode: lightDanceMode(),
+            t: t,
+            radius: r,
+            glowBlur: 22,
+            width: 5,
+          ),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(r - 7),
+              gradient: const LinearGradient(
+                  colors: [Color(0xFF0A1646), Color(0xFF050A26)]),
+              border: Border.all(color: Colors.white.withOpacity(0.65), width: 1.6),
+            ),
+            child: Center(
+              child: Text(
+                'Connected',
+                style: TextStyle(
+                  color: danceColorAt(t),
+                  fontSize: 14,
+                  letterSpacing: 0.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        );
+
+    // رقص نور خاموش است → همان حلقه را ثابت و کم‌رنگ نشان بده
+    if (!lightDanceEnabled()) return Opacity(opacity: 0.4, child: ring(0));
+    return AnimatedBuilder(
+      animation: _ctl,
+      builder: (_, __) => ring(_ctl.value),
+    );
+  }
+}
+
 /// «نمودار زنده‌ی موج دریا» — موجی که بالا/پایین می‌رود و هر ثانیه رنگش عوض می‌شود.
 class OceanWave extends StatefulWidget {
   final double width;

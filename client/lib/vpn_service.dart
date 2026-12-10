@@ -11,6 +11,7 @@ import 'cores.dart';
 import 'singbox_config.dart';
 import 'dns_tunnel.dart';
 import 'store.dart';
+import 'sfx.dart';
 import 'sim_env.dart';
 import 'app_tunnel.dart';
 import 'vpn_android.dart';
@@ -292,6 +293,7 @@ class VpnService with WidgetsBindingObserver {
   Future<void> _afterConnected(Map<String, dynamic>? cfg) async {
     if (_reported) return;
     _reported = true;
+    playConnectSound(); // صدای «وصل شد» — همین لحظهٔ وصل شدن، بدون تأخیر (قابل خاموش کردن از تنظیمات پیشرفته)
     if (cfg != null) {
       final info = parseLink('${cfg['link']}');
       _protocol = info.protocol;
