@@ -260,6 +260,12 @@ jobs:
           python3 tools/patch_android.py client "Privpn VPN"
           GITHUB_TOKEN="${{ github.token }}" python3 tools/get_singbox.py android client/android/app/src/main/jniLibs
           for abi in arm64-v8a armeabi-v7a x86_64; do test -s "client/android/app/src/main/jniLibs/$abi/libsingbox.so" || { echo "::error::libsingbox.so missing for $abi"; exit 1; }; done
+          # موتور Tor + WebTunnel: libtor.so و libwebtunnel.so از مخزن Blackdey (لایسنس هر دو پروژه copyleft؛ منبع در CHANGES.txt)
+          BD=https://raw.githubusercontent.com/luciferee6ih/blackdey/main/app/src/main/jniLibs
+          for lib in libtor.so libwebtunnel.so; do
+            curl -fsSL -o "client/android/app/src/main/jniLibs/arm64-v8a/$lib" "$BD/arm64-v8a/$lib" || { echo "::error::$lib (arm64-v8a) download failed"; exit 1; }
+            curl -fsSL -o "client/android/app/src/main/jniLibs/x86_64/$lib" "$BD/x86_64/$lib" || { echo "::warning::$lib (x86_64) download failed"; rm -f "client/android/app/src/main/jniLibs/x86_64/$lib"; }
+          done
           python3 tools/prepare_firefox_android.py client
           python3 tools/prepare_updater_android.py client
           python3 tools/prepare_apps_android.py client

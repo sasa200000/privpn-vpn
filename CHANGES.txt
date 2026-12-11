@@ -1,3 +1,11 @@
+beta63 — موتور جدید: Tor + WebTunnel (ضد فیلتر)
+• موتور Tor از پروژهٔ Blackdey پورت شد: `libtor.so` با همان الگوی `libsingbox.so` به‌عنوان پروسه بالا می‌آید و روی یک SOCKS5 محلی می‌نشیند؛ زنجیرهٔ اتصال (Xray VPN ← SOCKS محلی) همان `chainConfig` قبلی است چون outbound از نوع socks دارد.
+• پل‌های WebTunnel (۹۳ پل) از `assets/tor/bridges-webtunnel.txt` (منبع: OnionHop Bridges Collector) خوانده می‌شود و ۸ تای تصادفی در torrc می‌رود.
+• پینگ واقعی Tor: بعد از `Bootstrapped 100%` یک درخواست HTTP کامل از داخل تونل (SOCKS5 → CONNECT → generate_204) زده می‌شود؛ تایم‌اوت بیرونی این موتور ۴۵ ثانیه است.
+• دکمهٔ «افزودن به لیست» در صفحهٔ موتورهای اتصال یک کانفیگ `tor://webtunnel` می‌سازد.
+• CI دو فایل `libtor.so` و `libwebtunnel.so` را برای arm64-v8a و x86_64 از مخزن Blackdey می‌گیرد (روی گوشی‌های ۳۲ بیتی موتور Tor در دسترس نیست).
+• راستی‌آزمایی: با Tor واقعی لینوکس + همین پل‌های WebTunnel تا ۱۰۰٪ بالا آمد و پروکسی Dart از داخل تونل ۲۷۷ تا ۳۴۱ میلی‌ثانیه جواب گرفت.
+
 beta62 — حذف موتور Cloudflare WARP
 • موتور warp از فهرست موتورهای اتصال حذف شد (cores.dart) و کارت «ساخت خودکار WARP (رایگان)» از صفحهٔ «موتورهای اتصال» برداشته شد.
 • ساخت کانفیگ WARP داخل اپ (Api.createWarpConfig) و پکیج cryptography که فقط برای همین بود از api.dart حذف شد؛ پارسر warp:// باقی ماند تا لینک‌های قدیمی به‌جای شکست بی‌صدا، خطای واضح core_disabled بدهند.

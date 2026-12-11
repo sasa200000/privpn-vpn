@@ -131,6 +131,13 @@ LinkInfo parseLink(String link) {
   final hashAt = l.indexOf('#');
   final frag = hashAt < 0 ? '' : _dec(l.substring(hashAt + 1));
   final noFrag = hashAt < 0 ? l : l.substring(0, hashAt);
+  if (scheme == 'tor') {
+    // tor://webtunnel#نام — بدون هاست/پورت؛ پل‌ها از assets/tor خوانده می‌شوند.
+    if (noFrag.length > 'tor://'.length) {
+      return LinkInfo('tor', 'tcp', <String, dynamic>{'type': 'tor', 'link': l}, name: frag, engine: 'tor');
+    }
+    return LinkInfo('tor', '', null);
+  }
   final eng = singboxEngineOf(scheme);
   if (eng != 'xray') {
     final sb = parseSingboxLink(l);

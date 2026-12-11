@@ -452,6 +452,7 @@ class Api {
   /// «host:port» لینک برای لاگ (بدون وابستگی به نوع لینک)
   static String hostPortOf(String link) {
     try {
+      if (link.startsWith('tor://')) return ''; // موتور Tor هاست/پورت ندارد
       if (link.startsWith('vmess://')) {
         final raw = link.substring(8).split('#').first;
         final m = jsonDecode(utf8.decode(base64.decode(base64.normalize(raw)))) as Map;

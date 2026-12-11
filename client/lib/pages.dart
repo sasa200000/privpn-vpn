@@ -2267,6 +2267,30 @@ class EnginesPage extends StatefulWidget {
 }
 
 class _EnginesPageState extends State<EnginesPage> {
+  /// افزودن کانفیگ Tor + WebTunnel به لیست لوکیشن‌ها (پل‌ها داخل خود برنامه است)
+  Future<void> _addTor() async {
+    const link = 'tor://webtunnel#Tor + WebTunnel';
+    if (Store.customConfigs.any((e) => '${e['link']}' == link)) {
+      snack(context, 'موتور Tor قبلاً به لیست اضافه شده است');
+      return;
+    }
+    final cfg = <String, dynamic>{
+      'id': 'custom-${DateTime.now().millisecondsSinceEpoch}',
+      'name': 'Tor + WebTunnel',
+      'quotaGb': 0,
+      'expires': '',
+      'link': link,
+      'protocol': 'tor',
+      'transport': 'tcp',
+      'country': 'Tor Network',
+      'code': '',
+    };
+    await Store.addCustom(cfg);
+    await Store.setServerId('${cfg['id']}');
+    Store.applySelection();
+    if (mounted) snack(context, 'به لیست لوکیشن‌ها اضافه شد؛ الان می‌توانی وصلش کنی');
+  }
+
   Widget _chip(P p, String s) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
         decoration: BoxDecoration(
@@ -2325,6 +2349,49 @@ class _EnginesPageState extends State<EnginesPage> {
         body: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
           children: [
+            // ---------- موتور Tor + WebTunnel ----------
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: p.card,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFF3D7BFF).withOpacity(0.45)),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF3D7BFF)),
+                    child: const Icon(Icons.public, color: Colors.white, size: 22),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Tor + WebTunnel (ضد فیلتر)', style: TextStyle(color: p.text, fontSize: 15.5, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 2),
+                      Text('با پل‌های WebTunnel از فیلترینگ عبور می‌کند؛ بدون تنظیم، رایگان و بدون حساب.',
+                          style: TextStyle(color: p.sub, fontSize: 11.5, height: 1.5)),
+                    ]),
+                  ),
+                ]),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: FilledButton(
+                    onPressed: _addTor,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF3D7BFF),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    child: const Text('افزودن به لیست', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                  ),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 16),
             Text('موتورهای در دسترس', style: TextStyle(color: p.sub, fontSize: 13, fontWeight: FontWeight.w700)),
             const SizedBox(height: 10),
             Text(

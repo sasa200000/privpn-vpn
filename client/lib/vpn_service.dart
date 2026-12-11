@@ -15,6 +15,7 @@ import 'sfx.dart';
 import 'sim_env.dart';
 import 'app_tunnel.dart';
 import 'vpn_android.dart';
+import 'tor_engine.dart';
 import 'xray_config.dart';
 
 enum Phase { off, connecting, on }
@@ -878,7 +879,10 @@ class VpnService with WidgetsBindingObserver {
       }
 
       final Future<int> f;
-      if (info.engine != 'xray') {
+      if (info.engine == 'tor') {
+        // Tor اول باید بالا بیاید (پل WebTunnel)؛ همان پروسه برای پینگ بعدی هم می‌ماند.
+        f = Platform.isAndroid ? TorEngine.delay() : Future<int>.value(-1);
+      } else if (info.engine != 'xray') {
 
         f = (_desktop || Platform.isAndroid) && info.engine == 'singbox' ? _sbDelay(link) : Future<int>.value(-1);
       } else {
@@ -886,9 +890,10 @@ class VpnService with WidgetsBindingObserver {
         f = Platform.isAndroid ? _android.delay(link, info.outbound!, dns: _dnsXray()) : (_desktop ? _winDelay(link) : Future<int>.value(-1));
       }
 
-      // تایم‌اوت بیرونی: sing-box خودش تا ~۱۷ ثانیه کار می‌کند (۸ ثانیه پورت + ۸ ثانیه HTTP)؛
+      // تایم‌اوت بیرونی: sing-box تا ~۱۷ ثانیه و Tor تا ~۴۲ ثانیه (۳۰ بالا آمدن + ۱۲ پروکسی) کار می‌کنند؛
       // ۱۴ ثانیه همیشه زودتر می‌رسید و پینگ حتی با هسته‌ی سالم -1 می‌شد.
-      ms = await f.timeout(Duration(seconds: useGate ? 28 : (info.engine == 'singbox' ? 24 : 14)), onTimeout: () => -1);
+      final budget = useGate ? 28 : (info.engine == 'singbox' ? 24 : (info.engine == 'tor' ? 45 : 14));
+      ms = await f.timeout(Duration(seconds: budget), onTimeout: () => -1);
     } catch (_) {
       ms = -1;
     } finally {
@@ -978,6 +983,10 @@ class VpnService with WidgetsBindingObserver {
     _transport = info.transport;
     if (!Cores.allows(link)) return 'core_disabled';
     if (info.engine == 'amneziawg') return 'awg_unsupported';
+    if (info.engine == 'tor') {
+      if (Platform.isAndroid) return _attemptTor(cfg);
+      return 'core_missing';
+    }
     if (info.engine != 'xray') {
       if (info.engine == 'singbox' && Platform.isAndroid) return _attemptSingboxAndroid(cfg, link);
       if (info.engine == 'singbox' && _desktop) return _attemptSingbox(link);
@@ -1380,6 +1389,67 @@ class VpnService with WidgetsBindingObserver {
     return null;
   }
 
+  /// اتصال با موتور Tor + WebTunnel: بالا آوردن پروسه‌ی libtor.so، تست واقعی از
+  /// داخل تونل، بعد زنجیره‌ی Xray VPN ← SOCKS محلیِ Tor (chainConfig outbound socks دارد).
+  Future<String?> _attemptTor(Map<String, dynamic> cfg) async {
+    _step(2, StepPhase.run, 'در حال بالا آوردن Tor (WebTunnel)...');
+    note.value = 'در حال بالا آوردن Tor...';
+    final up = await TorEngine.start(onLog: _alog, bootstrapSec: 60);
+    if (!up) {
+      lastError = TorEngine.lastError;
+      return 'core_failed';
+    }
+    final socks = TorEngine.socksPort;
+    _step(2, StepPhase.done, 'Tor متصل شد • SOCKS $socks');
+    if (_cancel) {
+      await TorEngine.stop();
+      return _cancelCode();
+    }
+
+    note.value = 'در حال تست مسیر Tor...';
+    final ms = await TorEngine.delay(timeoutSec: 10);
+    if (!Api.validPing(ms)) {
+      await TorEngine.stop();
+      lastError = TorEngine.log.join(' | ');
+      return 'tunnel_no_internet';
+    }
+    _step(2, StepPhase.done, 'پینگ Tor: ${ms}ms');
+    if (_cancel) {
+      await TorEngine.stop();
+      return _cancelCode();
+    }
+
+    _step(3, StepPhase.run, 'در حال اتصال...');
+    bool ok;
+    _askingPermission = true;
+    try {
+      ok = await _android.startChain(cfgTitle(cfg), socks);
+    } finally {
+      await Future.delayed(const Duration(milliseconds: 400));
+      _askingPermission = false;
+    }
+    if (!ok) {
+      await TorEngine.stop();
+      return 'permission';
+    }
+    if (!await _waitOn(const Duration(seconds: 10))) {
+      await TorEngine.stop();
+      return 'timeout';
+    }
+    var pm = -1;
+    for (var k = 0; k < 3 && !_cancel; k++) {
+      pm = await Api.reachMs(proxy: '127.0.0.1:10809', timeout: 6);
+      if (pm >= 1 && pm <= 8000) break;
+      await Future.delayed(const Duration(milliseconds: 500));
+    }
+    if (pm < 1 || pm > 8000) {
+      lastError = TorEngine.log.join(' | ');
+      await TorEngine.stop();
+      return 'chain_failed';
+    }
+    return null;
+  }
+
   Future<String?> _attemptWindows(String link) async {
     var last = 'no_internet';
     for (final profile in const [2, 3, 1]) {
@@ -1593,6 +1663,7 @@ class VpnService with WidgetsBindingObserver {
     if (Platform.isAndroid) {
       await _android.stop();
       await _killSb();
+      await TorEngine.stop();
       await Future.delayed(const Duration(milliseconds: 400));
       if (_connecting) status.value = const VpnStatus(Phase.connecting);
     } else if (_desktop) {
@@ -1616,6 +1687,7 @@ class VpnService with WidgetsBindingObserver {
     if (Platform.isAndroid) {
       await _android.stop();
       await _killSb();
+      await TorEngine.stop();
       _afterDisconnected();
     } else if (_desktop) {
       final p = _proc;
