@@ -46,12 +46,11 @@ class Cores {
   static const List<CoreDef> builtin = [
     CoreDef(id: 'xray', name: 'Xray', kind: 'xray', schemes: ['vless', 'vmess', 'trojan', 'ss'], note: 'VLESS / VMess / Trojan / Shadowsocks (Reality، xhttp، gRPC، WS ...)', builtin: true),
     CoreDef(id: 'v2ray', name: 'V2Ray', kind: 'v2ray', schemes: ['vmess', 'vless', 'trojan', 'ss'], note: 'سازگار با کانفیگ‌های قدیمی', builtin: true),
-    CoreDef(id: 'singbox', name: 'sing-box', kind: 'singbox', schemes: ['hysteria2', 'hy2', 'hysteria', 'hy', 'tuic', 'wireguard', 'wg', 'warp', 'proton'], note: 'Hysteria2 / TUIC / WireGuard / WARP / Proton', builtin: true),
+    CoreDef(id: 'singbox', name: 'sing-box', kind: 'singbox', schemes: ['hysteria2', 'hy2', 'hysteria', 'hy', 'tuic', 'wireguard', 'wg', 'proton'], note: 'Hysteria2 / TUIC / WireGuard / Proton', builtin: true),
     CoreDef(id: 'wireguard', name: 'WireGuard', kind: 'wireguard', schemes: ['wireguard', 'wg'], note: 'WireGuard', builtin: true),
     CoreDef(id: 'amneziawg', name: 'AmneziaWG', kind: 'amneziawg', schemes: ['awg', 'amneziawg'], note: 'WireGuard مقاوم در برابر فیلترینگ', builtin: true),
     CoreDef(id: 'hysteria2', name: 'Hysteria2', kind: 'hysteria', schemes: ['hysteria2', 'hy2', 'hysteria', 'hy'], note: 'Hysteria و Hysteria2 روی QUIC', builtin: true),
     CoreDef(id: 'tuic', name: 'TUIC', kind: 'tuic', schemes: ['tuic'], note: 'TUIC v5 روی QUIC', builtin: true),
-    CoreDef(id: 'warp', name: 'Cloudflare WARP', kind: 'singbox', schemes: ['warp'], note: 'Cloudflare WARP روی WireGuard', builtin: true),
     CoreDef(id: 'proton', name: 'ProtonVPN', kind: 'singbox', schemes: ['proton'], note: 'ProtonVPN روی WireGuard (با کانفیگ اکانت Proton)', builtin: true),
   ];
 
@@ -60,7 +59,7 @@ class Cores {
   static bool _loaded = false;
 
   /// موتورهای در دسترس: ردیف‌های دیتابیس (مدیریت ادمین) به‌علاوه‌ی هر موتور داخلی
-  /// که ادمین هنوز برایش ردیفی نساخته — تا WARP/Proton بدون اجرای SQL هم دیده شوند
+  /// که ادمین هنوز برایش ردیفی نساخته — تا Proton بدون اجرای SQL هم دیده شود
   static List<CoreDef> get all {
     final rem = remote.value;
     if (rem == null) return [for (final c in builtin) if (c.enabled) c];

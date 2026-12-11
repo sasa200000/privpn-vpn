@@ -1317,14 +1317,14 @@ class _LocationsPageState extends State<LocationsPage> {
                 ),
               ),
               const SizedBox(height: 12),
-              Text('لینک یا لینک‌های کانفیگ (vless, vmess, trojan, ss, hy2, tuic, wireguard, warp, proton) یا آدرس اشتراک را پیست کنید:', style: TextStyle(color: p.sub, fontSize: 12)),
+              Text('لینک یا لینک‌های کانفیگ (vless, vmess, trojan, ss, hy2, tuic, wireguard, proton) یا آدرس اشتراک را پیست کنید:', style: TextStyle(color: p.sub, fontSize: 12)),
               const SizedBox(height: 6),
               TextField(
                 controller: ctl,
                 maxLines: edit == null ? 5 : 3,
                 style: TextStyle(color: p.text, fontSize: 12),
                 decoration: InputDecoration(
-                  hintText: 'vless://... hy2://... wireguard://... warp://... proton://...',
+                  hintText: 'vless://... hy2://... wireguard://... proton://...',
                   hintStyle: TextStyle(color: p.sub.withOpacity(0.5)),
                   filled: true,
                   fillColor: p.bg,
@@ -2267,56 +2267,6 @@ class EnginesPage extends StatefulWidget {
 }
 
 class _EnginesPageState extends State<EnginesPage> {
-  bool _busy = false;
-  String _msg = '';
-  String _err = '';
-
-  /// ساخت یک کانفیگ WARP رایگان داخل خود اپ (بدون ثبت‌نام/رمز عبور)
-  Future<void> _createWarp() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _msg = '';
-      _err = '';
-    });
-    final r = await Api.createWarpConfig(name: 'WARP — Cloudflare');
-    if (!mounted) return;
-    if (r['ok'] != true) {
-      setState(() {
-        _busy = false;
-        _err = '${r['error'] ?? 'ساخت WARP ناموفق بود'}';
-      });
-      return;
-    }
-    final link = '${r['link']}';
-    if (Store.customConfigs.any((e) => '${e['link']}' == link)) {
-      setState(() {
-        _busy = false;
-        _msg = 'قبلاً یک کانفیگ WARP ساخته شده؛ در لیست لوکیشن‌ها هست.';
-      });
-      return;
-    }
-    final cfg = <String, dynamic>{
-      'id': 'custom-${DateTime.now().millisecondsSinceEpoch}',
-      'name': '${r['name']}',
-      'quotaGb': 0,
-      'expires': '',
-      'link': link,
-      'protocol': 'wireguard',
-      'transport': 'udp',
-      'country': 'Cloudflare WARP',
-      'code': '',
-    };
-    await Store.addCustom(cfg);
-    await Store.setServerId('${cfg['id']}');
-    Store.applySelection();
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _msg = 'کانفیگ WARP ساخته شد و به لیست لوکیشن‌ها اضافه شد؛ الان می‌توانی وصلش کنی.';
-    });
-  }
-
   Widget _chip(P p, String s) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
         decoration: BoxDecoration(
@@ -2375,63 +2325,10 @@ class _EnginesPageState extends State<EnginesPage> {
         body: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
           children: [
-            // ---------- ساخت خودکار WARP ----------
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: p.card,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: const Color(0xFF29E07F).withOpacity(0.45)),
-              ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF29E07F)),
-                    child: const Icon(Icons.bolt_rounded, color: Colors.white, size: 22),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('ساخت خودکار WARP (رایگان)', style: TextStyle(color: p.text, fontSize: 15.5, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 2),
-                      Text('بدون ثبت‌نام و رمز عبور؛ یک کانفیگ Cloudflare WARP می‌سازد و به لیست اضافه می‌کند.',
-                          style: TextStyle(color: p.sub, fontSize: 11.5, height: 1.5)),
-                    ]),
-                  ),
-                ]),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  height: 46,
-                  child: FilledButton(
-                    onPressed: _busy ? null : _createWarp,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF29E07F),
-                      foregroundColor: const Color(0xFF04240F),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                    child: _busy
-                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: Color(0xFF04240F)))
-                        : const Text('ساخت کانفیگ WARP', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-                  ),
-                ),
-                if (_msg.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(_msg, style: const TextStyle(color: Color(0xFF29E07F), fontSize: 12.5, height: 1.6)),
-                ],
-                if (_err.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(_err, style: const TextStyle(color: Colors.redAccent, fontSize: 12.5, height: 1.6)),
-                ],
-              ]),
-            ),
-            const SizedBox(height: 16),
             Text('موتورهای در دسترس', style: TextStyle(color: p.sub, fontSize: 13, fontWeight: FontWeight.w700)),
             const SizedBox(height: 10),
             Text(
-              'هر لینک کانفیگ با اولین موتوری که پروتکلش را بلد باشد وصل می‌شود. موتورهایی که ادمین غیرفعال کرده باشد اینجا خاکستری می‌شوند. برای استفاده، کافی است کانفیگی با پروتکل مربوطه (مثلاً warp://) داشته باشید.',
+              'هر لینک کانفیگ با اولین موتوری که پروتکلش را بلد باشد وصل می‌شود. موتورهایی که ادمین غیرفعال کرده باشد اینجا خاکستری می‌شوند. برای استفاده، کافی است کانفیگی با پروتکل مربوطه (مثلاً hy2://) داشته باشید.',
               style: TextStyle(color: p.sub, fontSize: 12.5, height: 1.7),
             ),
             const SizedBox(height: 14),
@@ -2820,7 +2717,7 @@ class _AdvancedPageState extends State<AdvancedPage> {
   Future<void> _cfAddAndPublish() async {
     final links = extractLinks(_cfLinksCtl.text);
     if (links.isEmpty) {
-      snack(context, 'لینک معتبری پیدا نشد (vless://، hy2://، warp:// ...)');
+      snack(context, 'لینک معتبری پیدا نشد (vless://، hy2://، proton:// ...)');
       return;
     }
     final ts = DateTime.now().millisecondsSinceEpoch;
@@ -3360,7 +3257,7 @@ class _AdvancedPageState extends State<AdvancedPage> {
               maxLines: 4,
               style: const TextStyle(color: Colors.white, fontSize: 12),
               decoration: InputDecoration(
-                hintText: 'vless://...\nhy2://...\nwarp://...',
+                hintText: 'vless://...\nhy2://...\nproton://...',
                 hintStyle: TextStyle(color: P.of(context).sub),
                 filled: true,
                 fillColor: P.of(context).bg,
