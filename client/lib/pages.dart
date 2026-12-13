@@ -1135,10 +1135,32 @@ class _LocationsPageState extends State<LocationsPage> {
       final raw = Store.getStr('favServers');
       if (raw.isNotEmpty) _favs = (jsonDecode(raw) as List).map((e) => '$e').toSet();
     } catch (_) {}
+    // پینگ‌های گرفته‌شده در پس‌زمینه (کش) همان اول پر می‌شوند تا همه‌ی کانفیگ‌ها
+    // عدد پینگ داشته باشند، نه فقط بعد از زدن دکمه‌ی «تست پینگ».
+    for (final e in VpnService.I.pingCache.entries) {
+      _ms[e.key] = e.value;
+    }
+    VpnService.I.pingCacheRev.addListener(_onPingCache);
+    unawaited(VpnService.I.startBackgroundPing());
+  }
+
+  /// تست پینگ پس‌زمینه (یا تست دستیِ صفحه‌های دیگر) که تمام شد، عدد تازه نمایش داده شود.
+  void _onPingCache() {
+    if (!mounted || _pinging || _rowPinging.isNotEmpty) return;
+    final cache = VpnService.I.pingCache;
+    var changed = false;
+    for (final e in cache.entries) {
+      if (_ms[e.key] != e.value) {
+        _ms[e.key] = e.value;
+        changed = true;
+      }
+    }
+    if (changed) setState(() {});
   }
 
   @override
   void dispose() {
+    VpnService.I.pingCacheRev.removeListener(_onPingCache);
     _searchCtl.dispose();
     super.dispose();
   }

@@ -498,7 +498,18 @@ class VpnService with WidgetsBindingObserver {
       if (pre != null) {
         err = pre;
       } else {
-        final r = direct ? await _connectDirect(list) : (exact ? await _connectExact(list.first) : await _connectBest(list));
+        var r = direct ? await _connectDirect(list) : (exact ? await _connectExact(list.first) : await _connectBest(list));
+        // سرور انتخاب‌شده (تک‌کانفیگی که خودکار انتخاب شده، مثلاً Tor) جواب نداد →
+        // به‌جای شکست کل اتصال، همه‌ی کانفیگ‌ها تست می‌شوند تا «یک کانفیگ» گلوگاه نباشد.
+        if (r != null && exact && !_cancel && r != 'permission' && r != 'no_core' && r != 'core_missing') {
+          final all = List<Map<String, dynamic>>.from(Store.configs.value);
+          if (all.length > 1) {
+            _alog('سرور انتخاب‌شده جواب نداد [$r]؛ تست همه‌ی ${all.length} کانفیگ');
+            _resetSteps(exact: false);
+            final allDirect = all.every(_isDirectCfg);
+            r = allDirect ? await _connectDirect(all) : await _connectBest(all);
+          }
+        }
         if (r == null) {
           _clearStepsLater(2);
           return null;
@@ -890,9 +901,9 @@ class VpnService with WidgetsBindingObserver {
         f = Platform.isAndroid ? _android.delay(link, info.outbound!, dns: _dnsXray()) : (_desktop ? _winDelay(link) : Future<int>.value(-1));
       }
 
-      // تایم‌اوت بیرونی: sing-box تا ~۱۷ ثانیه و Tor تا ~۴۲ ثانیه (۳۰ بالا آمدن + ۱۲ پروکسی) کار می‌کنند؛
-      // ۱۴ ثانیه همیشه زودتر می‌رسید و پینگ حتی با هسته‌ی سالم -1 می‌شد.
-      final budget = useGate ? 28 : (info.engine == 'singbox' ? 24 : (info.engine == 'tor' ? 45 : 14));
+      // تایم‌اوت بیرونی: sing-box تا ~۱۷ ثانیه، Tor تا ~۷۲ ثانیه (۶۰ بالا آمدن + ۱۲ پروکسی)
+      // کار می‌کنند؛ ۱۴ ثانیه همیشه زودتر می‌رسید و پینگ حتی با هسته‌ی سالم -1 می‌شد.
+      final budget = useGate ? 28 : (info.engine == 'singbox' ? 24 : (info.engine == 'tor' ? 78 : 14));
       ms = await f.timeout(Duration(seconds: budget), onTimeout: () => -1);
     } catch (_) {
       ms = -1;

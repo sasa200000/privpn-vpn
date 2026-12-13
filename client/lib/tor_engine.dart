@@ -173,7 +173,9 @@ class TorEngine {
 
   /// پینگ واقعی: اگر Tor بالا نیست بالا می‌آید، بعد یک درخواست HTTP کامل از
   /// داخل تونل (SOCKS5 → CONNECT → generate_204) زده می‌شود. -1 یعنی شکست.
-  static Future<int> delay({int bootstrapSec = 30, int timeoutSec = 12}) async {
+  /// bootstrap پیش‌فرض ۶۰ ثانیه است: پل‌های WebTunnel در شبکه‌ی فیلترشده معمولاً
+  /// بیش از ۳۰ ثانیه لازم دارند و با ۳۰ ثانیه پینگ همیشه -1 می‌شد.
+  static Future<int> delay({int bootstrapSec = 60, int timeoutSec = 12}) async {
     if (!await start(bootstrapSec: bootstrapSec)) return -1;
     final port = socksPort;
     if (port == 0) return -1;
@@ -198,8 +200,19 @@ class TorEngine {
       s.add([0x05, 0x01, 0x00, 0x03, hb.length, ...hb, 0x00, 0x50]);
       final rp = await r.take(4);
       if (rp.length < 4 || rp[1] != 0x00) return -1;
-      if (rp[3] == 0x01) await r.take(6);
-      if (rp[3] == 0x04) await r.take(18);
+      // ATYP: 0x01=IPv4(4) · 0x04=IPv6(16) · 0x03=domain(1+len+2). هر سه باید
+      // خوانده شوند وگرنه بایت‌های مانده جای پاسخ HTTP را می‌گیرند و پینگ -1 می‌شود.
+      if (rp[3] == 0x01) {
+        await r.take(6);
+      } else if (rp[3] == 0x04) {
+        await r.take(18);
+      } else if (rp[3] == 0x03) {
+        final lb = await r.take(1);
+        if (lb.isEmpty) return -1;
+        await r.take(lb.first + 2);
+      } else {
+        return -1;
+      }
 
       s.add(ascii.encode('GET /generate_204 HTTP/1.1\r\nHost: $target\r\n'
           'Connection: close\r\nUser-Agent: privpn\r\n\r\n'));
