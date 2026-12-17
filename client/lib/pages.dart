@@ -24,6 +24,7 @@ import 'light_dance.dart';
 import 'privpn_logo.dart';
 import 'sfx.dart';
 import 'store.dart';
+import 'tor_bridges.dart';
 import 'traffic_card.dart';
 import 'update_page.dart';
 import 'vpn_service.dart';
@@ -1142,6 +1143,10 @@ class _LocationsPageState extends State<LocationsPage> {
     }
     VpnService.I.pingCacheRev.addListener(_onPingCache);
     unawaited(VpnService.I.startBackgroundPing());
+    // پلهای Tor موقع باز شدن بهروز میشوند؛ اگر منبع در دسترس نباشد همان کش/فایل داخلی میماند.
+    unawaited(TorBridges.load().then((_) {
+      if (mounted && VpnService.I.pingCache.isEmpty) setState(() {});
+    }));
   }
 
   /// تست پینگ پس‌زمینه (یا تست دستیِ صفحه‌های دیگر) که تمام شد، عدد تازه نمایش داده شود.
@@ -2289,28 +2294,79 @@ class EnginesPage extends StatefulWidget {
 }
 
 class _EnginesPageState extends State<EnginesPage> {
-  /// افزودن کانفیگ Tor + WebTunnel به لیست لوکیشن‌ها (پل‌ها داخل خود برنامه است)
-  Future<void> _addTor() async {
-    const link = 'tor://webtunnel#Tor + WebTunnel';
-    if (Store.customConfigs.any((e) => '${e['link']}' == link)) {
-      snack(context, 'موتور Tor قبلاً به لیست اضافه شده است');
-      return;
+  /// چند کانفیگ Tor: هر گروه پلهای متفاوتی دارد و مسیر جداگانه ای میزند.
+  /// تعداد با «تعداد / تازه کردن پلها» مشخص میشود (پیشفرض ۶ گروه).
+  static const List<_TorGroup> _torGroups = [
+    _TorGroup('webtunnel1', 'Tor · WebTunnel 1'),
+    _TorGroup('webtunnel2', 'Tor · WebTunnel 2'),
+    _TorGroup('webtunnel3', 'Tor · WebTunnel 3'),
+    _TorGroup('webtunnel4', 'Tor · WebTunnel 4'),
+    _TorGroup('webtunnel5', 'Tor · WebTunnel 5'),
+    _TorGroup('webtunnel6', 'Tor · WebTunnel 6'),
+    _TorGroup('webtunnel7', 'Tor · WebTunnel 7'),
+    _TorGroup('webtunnel8', 'Tor · WebTunnel 8'),
+  ];
+
+  Future<void> _addTor({bool refresh = false}) async {
+    await TorBridges.load(force: refresh);
+    final count = (Store.getBool('torGroupCount', true) ? 6 : 1).clamp(1, 8);
+    final added = <String>[];
+    for (final g in _torGroups.take(count)) {
+      final link = 'tor://${g.key}#${g.name}';
+      if (Store.customConfigs.any((e) => '${e['link']}' == link)) continue;
+      await Store.addCustom(<String, dynamic>{
+        'id': 'custom-tor-${g.key}',
+        'name': g.name,
+        'quotaGb': 0,
+        'expires': '',
+        'link': link,
+        'protocol': 'tor',
+        'transport': 'tcp',
+        'country': 'Tor Network',
+        'code': '',
+      });
+      added.add(g.name);
     }
-    final cfg = <String, dynamic>{
-      'id': 'custom-${DateTime.now().millisecondsSinceEpoch}',
-      'name': 'Tor + WebTunnel',
-      'quotaGb': 0,
-      'expires': '',
-      'link': link,
-      'protocol': 'tor',
-      'transport': 'tcp',
-      'country': 'Tor Network',
-      'code': '',
-    };
-    await Store.addCustom(cfg);
-    await Store.setServerId('${cfg['id']}');
-    Store.applySelection();
-    if (mounted) snack(context, 'به لیست لوکیشن‌ها اضافه شد؛ الان می‌توانی وصلش کنی');
+    if (mounted) {
+      snack(context, refresh
+          ? 'پلها تازه شدند (${TorBridges.lastCount} پل) • ${added.isEmpty ? 'همه گروهها از قبل بودند' : '${added.length} گروه اضافه شد'}'
+          : added.isEmpty ? 'کانفیگهای Tor از قبل اضافه شدهاند' : '${added.length} کانفیگ Tor اضافه شد');
+    }
+  }
+
+  Future<void> _askTorCount() async {
+    final p = P.of(context);
+    final current = Store.getBool('torGroupCount', true) ? 6 : 1;
+    var pick = current == 1 ? 1 : 6;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.card,
+        title: Text('تعداد کانفیگ Tor', style: TextStyle(color: p.text, fontSize: 16, fontWeight: FontWeight.w800)),
+        content: StatefulBuilder(builder: (ctx, setState) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('هر کانفیگ از گروه پل متفاوتی استفاده میکند. پیشنهاد: ۶ کانفیگ.', style: TextStyle(color: p.sub, fontSize: 12.5, height: 1.6)),
+            const SizedBox(height: 14),
+            for (final n in [1, 3, 6, 8])
+              RadioListTile<int>(
+                value: n, groupValue: pick, activeColor: p.accent,
+                onChanged: (v) => setState(() => pick = v ?? 6),
+                title: Text('$n کانفیگ', style: TextStyle(color: p.text, fontSize: 14)),
+              ),
+          ],
+        )),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لغو')),
+          FilledButton(onPressed: () async {
+            await Store.setBool('torGroupCount', pick > 1);
+            Navigator.pop(ctx);
+            await _addTor(refresh: true);
+          }, child: const Text('ذخیره و اضافه کردن')),
+        ],
+      ),
+    );
   }
 
   Widget _chip(P p, String s) => Container(
@@ -2398,19 +2454,19 @@ class _EnginesPageState extends State<EnginesPage> {
                   ),
                 ]),
                 const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  height: 46,
-                  child: FilledButton(
+                Row(children: [
+                  Expanded(child: SizedBox(height: 46, child: FilledButton(
                     onPressed: _addTor,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF3D7BFF),
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                    child: const Text('افزودن به لیست', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-                  ),
-                ),
+                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF3D7BFF), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                    child: const Text('افزودن کانفیگها', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                  ))),
+                  const SizedBox(width: 8),
+                  Expanded(child: SizedBox(height: 46, child: OutlinedButton(
+                    onPressed: _askTorCount,
+                    style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF7FB2FF), side: const BorderSide(color: Color(0xFF3D7BFF)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                    child: const Text('تعداد / تازه کردن پلها', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                  ))),
+                ]),
               ]),
             ),
             const SizedBox(height: 16),
@@ -4144,6 +4200,12 @@ class _PingSpinnerState extends State<PingSpinner> with SingleTickerProviderStat
 }
 
 const Color _spinGreen = Color(0xFF29E07F);
+
+/// گروه کانفیگ Tor (پلهای متفاوت).
+class _TorGroup {
+  const _TorGroup(this.key, this.name);
+  final String key, name;
+}
 
 class _SpinPainter extends CustomPainter {
   final double t;

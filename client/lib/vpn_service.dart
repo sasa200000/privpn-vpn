@@ -868,6 +868,8 @@ class VpnService with WidgetsBindingObserver {
       if (id != null) pingCache[id] = -1;
       return -1;
     }
+    // پینگ Tor از همان پروسه در حال اجرا استفاده میکند؛ تعویض گروه فقط موقع اتصال
+    // واقعی در _attemptCore انجام میشود تا پینگ گروهها سریع بماند (یک بار bootstrap).
 
     if (!Cores.allows(link)) {
       if (id != null) pingCache[id] = -1;
@@ -990,6 +992,9 @@ class VpnService with WidgetsBindingObserver {
     final link = '${cfg['link']}';
     final info = parseLink(link);
     if (info.outbound == null) return 'bad_link';
+    // Tor با گروه مربوطه بالا میآید (پلهای متفاوت برای هر کانفیگ) سپس پینگ/اتصال.
+    final group = '${info.outbound?['group'] ?? ''}';
+    if (info.engine == 'tor' && group.isNotEmpty) await TorEngine.setGroup(group);
     _protocol = info.protocol;
     _transport = info.transport;
     if (!Cores.allows(link)) return 'core_disabled';

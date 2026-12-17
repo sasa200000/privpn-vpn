@@ -1,10 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
-import 'package:flutter/services.dart' show rootBundle;
-
+import 'tor_bridges.dart';
 import 'vpn_android.dart';
 
 /// موتور Tor + WebTunnel (پورت‌شده از Blackdey).
@@ -45,21 +43,26 @@ class TorEngine {
     return p;
   }
 
-  /// پل‌های WebTunnel (فایل دارای ۹۳ خط است؛ چندتای تصادفی انتخاب می‌شود).
+  static String _group = 'main';
+  static Future<void> setGroup(String group) async {
+    if (_group == group && _proc != null) return;
+    if (_proc != null) await stop();
+    _group = group;
+  }
+
+  /// پل‌های WebTunnel: لیست بهروزشده (کش/منبع) + تقسیم بر گروه کانفیگ.
   static Future<List<String>> _bridges({int take = 8}) async {
-    try {
-      final txt = await rootBundle.loadString('assets/tor/bridges-webtunnel.txt');
-      final all = <String>[];
-      for (final raw in const LineSplitter().convert(txt)) {
-        final l = raw.trim();
-        if (l.isEmpty || l.startsWith('#')) continue;
-        all.add(l);
-      }
-      if (all.length > take) all.shuffle(Random());
-      return all.take(take).toList();
-    } catch (_) {
+    final all = await TorBridges.load();
+    if (all.isEmpty) {
+      lastError = 'لیست پل‌های WebTunnel خالی است';
       return const <String>[];
     }
+    final chosen = TorBridges.forGroup(_group, take: take);
+    if (chosen.isEmpty) {
+      lastError = 'لیست پل‌های WebTunnel خالی است';
+      return const <String>[];
+    }
+    return chosen;
   }
 
   /// بالا آوردن Tor. اگر از قبل بالا باشد فوراً true برمی‌گرداند.

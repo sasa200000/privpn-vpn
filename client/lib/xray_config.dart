@@ -132,13 +132,15 @@ LinkInfo parseLink(String link) {
   final frag = hashAt < 0 ? '' : _dec(l.substring(hashAt + 1));
   final noFrag = hashAt < 0 ? l : l.substring(0, hashAt);
   if (scheme == 'tor') {
-    // tor://webtunnel#نام — بدون هاست/پورت؛ پل‌ها از assets/tor خوانده می‌شوند.
-    if (noFrag.length > 'tor://'.length) {
-      return LinkInfo('tor', 'tcp', <String, dynamic>{'type': 'tor', 'link': l}, name: frag, engine: 'tor');
+    // tor://webtunnel/GROUP#نام — گروه مشخص میکند کدام پلها (از لیست بهروزشده) استفاده شوند.
+    final path = noFrag.substring('tor://'.length);
+    final group = path.isEmpty ? 'main' : path.split('/').first;
+    if (path.isNotEmpty) {
+      return LinkInfo('tor', 'tcp', <String, dynamic>{'type': 'tor', 'link': l, 'group': group}, name: frag, engine: 'tor');
     }
     return LinkInfo('tor', '', null);
   }
-  final eng = singboxEngineOf(scheme);
+    final eng = singboxEngineOf(scheme);
   if (eng != 'xray') {
     final sb = parseSingboxLink(l);
     if (sb != null) return LinkInfo(sb.protocol, sb.transport, sb.body, name: sb.name, engine: sb.protocol == 'amneziawg' ? 'amneziawg' : 'singbox');
