@@ -196,10 +196,22 @@ class TorEngine {
 
   /// پینگ واقعی: اگر Tor بالا نیست بالا می‌آید، بعد یک درخواست HTTP کامل از
   /// داخل تونل (SOCKS5 → CONNECT → generate_204) زده می‌شود. -1 یعنی شکست.
-  /// bootstrap پیش‌فرض ۶۰ ثانیه است: پل‌های WebTunnel در شبکه‌ی فیلترشده معمولاً
-  /// بیش از ۳۰ ثانیه لازم دارند و با ۳۰ ثانیه پینگ همیشه -1 می‌شد.
-  static Future<int> delay({int bootstrapSec = 90, int timeoutSec = 12}) async {
-    if (!await start(bootstrapSec: bootstrapSec)) return -1;
+  /// bootstrap پیش‌فرض ۱۱۰ ثانیه است: پل‌های WebTunnel در شبکه‌ی فیلترشده معمولاً
+  /// بیش از ۳۰ ثانیه لازم دارند و با ۳۰/۶۰ ثانیه پینگ همیشه -1 می‌شد.
+  static int _lastFailAt = 0;
+
+  static Future<int> delay({int bootstrapSec = 110, int timeoutSec = 12}) async {
+    // پس از یک شکستِ تازه، ۴۵ ثانیه دوباره bootstrap نکن: ۶ کانفیگ Tor در پس‌زمینه
+    // نباید هر کدام یک بالا آمدنِ کاملِ شکست‌خورده را از نو تحمل کنند (۱۰ دقیقه Timeout).
+    if (_proc == null &&
+        DateTime.now().millisecondsSinceEpoch - _lastFailAt < 45000) {
+      return -1;
+    }
+    if (!await start(bootstrapSec: bootstrapSec)) {
+      _lastFailAt = DateTime.now().millisecondsSinceEpoch;
+      return -1;
+    }
+    _lastFailAt = 0;
     final port = socksPort;
     if (port == 0) return -1;
     return _socksHttpDelay('127.0.0.1', port, timeoutSec: timeoutSec);

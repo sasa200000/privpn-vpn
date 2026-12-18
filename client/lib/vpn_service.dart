@@ -1410,7 +1410,7 @@ class VpnService with WidgetsBindingObserver {
   Future<String?> _attemptTor(Map<String, dynamic> cfg) async {
     _step(2, StepPhase.run, 'در حال بالا آوردن Tor (WebTunnel)...');
     note.value = 'در حال بالا آوردن Tor...';
-    final up = await TorEngine.start(onLog: _alog, bootstrapSec: 60);
+    final up = await TorEngine.start(onLog: _alog, bootstrapSec: 110);
     if (!up) {
       lastError = TorEngine.lastError;
       return 'core_failed';
