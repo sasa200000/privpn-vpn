@@ -66,8 +66,28 @@ class TorEngine {
   }
 
   /// بالا آوردن Tor. اگر از قبل بالا باشد فوراً true برمی‌گرداند.
-  static Future<bool> start({void Function(String)? onLog, int bootstrapSec = 60}) async {
+  /// چند پینگ همزمان (مثلاً ۶ کانفیگ Tor) باید فقط یک پروسه بسازند.
+  static Completer<bool>? _starting;
+  static Future<bool> start({void Function(String)? onLog, int bootstrapSec = 90}) async {
     if (_proc != null) return true;
+    final pending = _starting;
+    if (pending != null) return pending.future;
+    final c = Completer<bool>();
+    _starting = c;
+    try {
+      final ok = await _startNow(onLog: onLog, bootstrapSec: bootstrapSec);
+      if (!c.isCompleted) c.complete(ok);
+      return ok;
+    } catch (e) {
+      lastError = '$e';
+      if (!c.isCompleted) c.complete(false);
+      return false;
+    } finally {
+      _starting = null;
+    }
+  }
+
+  static Future<bool> _startNow({void Function(String)? onLog, int bootstrapSec = 90}) async {
     lastError = '';
     _log.clear();
 
@@ -178,7 +198,7 @@ class TorEngine {
   /// داخل تونل (SOCKS5 → CONNECT → generate_204) زده می‌شود. -1 یعنی شکست.
   /// bootstrap پیش‌فرض ۶۰ ثانیه است: پل‌های WebTunnel در شبکه‌ی فیلترشده معمولاً
   /// بیش از ۳۰ ثانیه لازم دارند و با ۳۰ ثانیه پینگ همیشه -1 می‌شد.
-  static Future<int> delay({int bootstrapSec = 60, int timeoutSec = 12}) async {
+  static Future<int> delay({int bootstrapSec = 90, int timeoutSec = 12}) async {
     if (!await start(bootstrapSec: bootstrapSec)) return -1;
     final port = socksPort;
     if (port == 0) return -1;

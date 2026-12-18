@@ -86,15 +86,15 @@ class TorBridges {
     for (final url in sources) {
       try {
         final client = HttpClient()
-          ..connectionTimeout = const Duration(seconds: 8);
+          ..connectionTimeout = const Duration(seconds: 4);
         try {
           final req = await client.getUrl(Uri.parse(url));
           req.headers.set('User-Agent', 'PrivpnVPN-Updater');
-          final res = await req.close().timeout(const Duration(seconds: 12));
+          final res = await req.close().timeout(const Duration(seconds: 6));
           final body = await res
               .transform(utf8.decoder)
               .join()
-              .timeout(const Duration(seconds: 12));
+              .timeout(const Duration(seconds: 6));
           if (res.statusCode == 200) {
             for (final l in _parse(body)) {
               if (seen.add(_keyOf(l))) all.add(l);
