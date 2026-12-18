@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -5,10 +7,14 @@ import 'splash.dart';
 import 'cloud_backup.dart';
 import 'store.dart';
 import 'sim_env.dart';
+import 'tor_bridges.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Store.init();
+  // ساخت خودکار چند کانفیگ Tor (پیش‌فرض ۶ گروه) و حذف کانفیگ تکی قدیمی —
+  // فقط یک‌بار اجرا می‌شود (کلید tor_seeded) و فقط روی اندروید.
+  unawaited(TorBridges.ensureConfigs());
   CloudBackup.hook();
   runApp(const App());
 }

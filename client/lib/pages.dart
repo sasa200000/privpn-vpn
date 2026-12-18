@@ -2295,23 +2295,13 @@ class EnginesPage extends StatefulWidget {
 
 class _EnginesPageState extends State<EnginesPage> {
   /// چند کانفیگ Tor: هر گروه پلهای متفاوتی دارد و مسیر جداگانه ای میزند.
-  /// تعداد با «تعداد / تازه کردن پلها» مشخص میشود (پیشفرض ۶ گروه).
-  static const List<_TorGroup> _torGroups = [
-    _TorGroup('webtunnel1', 'Tor · WebTunnel 1'),
-    _TorGroup('webtunnel2', 'Tor · WebTunnel 2'),
-    _TorGroup('webtunnel3', 'Tor · WebTunnel 3'),
-    _TorGroup('webtunnel4', 'Tor · WebTunnel 4'),
-    _TorGroup('webtunnel5', 'Tor · WebTunnel 5'),
-    _TorGroup('webtunnel6', 'Tor · WebTunnel 6'),
-    _TorGroup('webtunnel7', 'Tor · WebTunnel 7'),
-    _TorGroup('webtunnel8', 'Tor · WebTunnel 8'),
-  ];
-
+  /// فهرست گروه‌ها و تعداد در `TorBridges.groups` / `TorBridges.groupCount()` است
+  /// (پیشفرض ۶ گروه؛ ساخت خودکار هم بعد از نصب/به‌روزرسانی انجام می‌شود).
   Future<void> _addTor({bool refresh = false}) async {
     await TorBridges.load(force: refresh);
-    final count = (Store.getBool('torGroupCount', true) ? 6 : 1).clamp(1, 8);
+    final count = TorBridges.groupCount().clamp(1, TorBridges.groups.length);
     final added = <String>[];
-    for (final g in _torGroups.take(count)) {
+    for (final g in TorBridges.groups.take(count)) {
       final link = 'tor://${g.key}#${g.name}';
       if (Store.customConfigs.any((e) => '${e['link']}' == link)) continue;
       await Store.addCustom(<String, dynamic>{
@@ -2336,8 +2326,8 @@ class _EnginesPageState extends State<EnginesPage> {
 
   Future<void> _askTorCount() async {
     final p = P.of(context);
-    final current = Store.getBool('torGroupCount', true) ? 6 : 1;
-    var pick = current == 1 ? 1 : 6;
+    final current = TorBridges.groupCount();
+    var pick = current;
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -2360,7 +2350,7 @@ class _EnginesPageState extends State<EnginesPage> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لغو')),
           FilledButton(onPressed: () async {
-            await Store.setBool('torGroupCount', pick > 1);
+            await TorBridges.setGroupCount(pick);
             Navigator.pop(ctx);
             await _addTor(refresh: true);
           }, child: const Text('ذخیره و اضافه کردن')),
@@ -4200,12 +4190,6 @@ class _PingSpinnerState extends State<PingSpinner> with SingleTickerProviderStat
 }
 
 const Color _spinGreen = Color(0xFF29E07F);
-
-/// گروه کانفیگ Tor (پلهای متفاوت).
-class _TorGroup {
-  const _TorGroup(this.key, this.name);
-  final String key, name;
-}
 
 class _SpinPainter extends CustomPainter {
   final double t;

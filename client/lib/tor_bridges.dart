@@ -7,23 +7,64 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import 'store.dart';
 
+/// یک گروه کانفیگ Tor (کلید گروه + نام نمایشی)
+class TorGroup {
+  const TorGroup(this.key, this.name);
+  final String key, name;
+}
+
 /// لیست پل‌های WebTunnelِ Tor.
 ///
 /// برخلاف کانفیگ‌های معمولی، پل‌های Tor را می‌شود بدون نصب نسخه‌ی جدید به‌روز کرد:
-/// موقع باز شدن اپ (و با دکمه‌ی «تازه کردن پل‌ها») از دو فایل عمومیِ
-/// OnionHop-Bridges-Collector خوانده می‌شوند و در SharedPreferences کش می‌شوند.
-/// اگر اینترنت به این فایل‌ها نرسد، فایل داخلی `assets/tor/bridges-webtunnel.txt`
-/// استفاده می‌شود — پس اتصال هرگز وابسته به سرور ما نیست.
+/// موقع باز شدن اپ (و با دکمه‌ی «تازه کردن پل‌ها») از چند فایل عمومیِ
+/// OnionHop-Bridges-Collector خوانده می‌شود و در SharedPreferences کش می‌شود.
+/// اول `cdn.jsdelivr.net` (آینهٔ GitHub که روی شبکه‌های فیلترشده معمولاً باز است)
+/// خوانده می‌شود، بعد `gcore.jsdelivr.net` و در نهایت خودِ raw.githubusercontent.
+/// اگر هیچ‌کدام در دسترس نباشد، کش (تازه یا کهنه) و در نهایت فایل داخلی
+/// `assets/tor/bridges-webtunnel.txt` استفاده می‌شود — پس اتصال هرگز وابسته به سرور ما نیست.
 class TorBridges {
   static const _cacheKey = 'tor_bridges_cache';
   static const _timeKey = 'tor_bridges_at';
   static const _maxAge = Duration(hours: 12);
   static const _limit = 400;
 
+  /// با رسیدن به این تعداد پلِ تازه از شبکه، بقیهٔ منابع خوانده نمی‌شوند
+  /// (تا اگر آینهٔ اول جواب داد، وقتِ منابع بعدی تلف نشود).
+  static const _enoughFresh = 150;
+
   static const List<String> sources = [
+    // آینهٔ jsDelivr از GitHub — معمولاً روی شبکهٔ فیلترشده در دسترس است
+    'https://cdn.jsdelivr.net/gh/center2055/OnionHop-Bridges-Collector@main/bridge/webtunnel_tested.txt',
+    'https://cdn.jsdelivr.net/gh/center2055/OnionHop-Bridges-Collector@main/bridge/webtunnel.txt',
+    'https://gcore.jsdelivr.net/gh/center2055/OnionHop-Bridges-Collector@main/bridge/webtunnel_tested.txt',
+    'https://gcore.jsdelivr.net/gh/center2055/OnionHop-Bridges-Collector@main/bridge/webtunnel.txt',
+    // خودِ GitHub (اگر در دسترس باشد)
     'https://raw.githubusercontent.com/center2055/OnionHop-Bridges-Collector/main/bridge/webtunnel_tested.txt',
     'https://raw.githubusercontent.com/center2055/OnionHop-Bridges-Collector/main/bridge/webtunnel.txt',
   ];
+
+  /// گروه‌های کانفیگ Tor: هر کدام پل‌های جدا دارند و مسیر جداگانه‌ای می‌زنند.
+  static const List<TorGroup> groups = [
+    TorGroup('webtunnel1', 'Tor · WebTunnel 1'),
+    TorGroup('webtunnel2', 'Tor · WebTunnel 2'),
+    TorGroup('webtunnel3', 'Tor · WebTunnel 3'),
+    TorGroup('webtunnel4', 'Tor · WebTunnel 4'),
+    TorGroup('webtunnel5', 'Tor · WebTunnel 5'),
+    TorGroup('webtunnel6', 'Tor · WebTunnel 6'),
+    TorGroup('webtunnel7', 'Tor · WebTunnel 7'),
+    TorGroup('webtunnel8', 'Tor · WebTunnel 8'),
+  ];
+
+  /// تعداد کانفیگ‌های Tor که باید ساخته شود (پیش‌فرض ۶).
+  /// کلید جدید `torGroupCountN` عددی است؛ کلید قدیمی بولی فقط برای مهاجرت خوانده می‌شود.
+  static int groupCount() {
+    final n = Store.getInt('torGroupCountN', 0);
+    if (n >= 1 && n <= groups.length) return n;
+    return Store.getBool('torGroupCount', true) ? 6 : 1;
+  }
+
+  static Future<void> setGroupCount(int n) =>
+      Store.setInt('torGroupCountN', n.clamp(1, groups.length));
 
   static final List<String> _pool = <String>[];
   static bool _loaded = false;
@@ -63,27 +104,34 @@ class TorBridges {
     }
   }
 
-  /// خواندن لیست (از کش تازه یا از منبع). `force=true` یعنی دوباره از منبع بگیر.
-  static Future<List<String>> load({bool force = false}) async {
-    if (_loaded && !force && _pool.isNotEmpty)
-      return List<String>.unmodifiable(_pool);
+  static void _setPool(List<String> list) {
+    _pool
+      ..clear()
+      ..addAll(list.take(_limit));
+    _loaded = true;
+    lastCount = _pool.length;
+  }
 
-    final cached = _cached();
-    final at = int.tryParse(Store.getStr(_timeKey)) ?? 0;
-    final fresh =
-        DateTime.now().millisecondsSinceEpoch - at < _maxAge.inMilliseconds;
-    if (!force && cached.isNotEmpty && fresh) {
-      _pool
-        ..clear()
-        ..addAll(cached);
-      _loaded = true;
-      lastCount = _pool.length;
-      return List<String>.unmodifiable(_pool);
-    }
+  static Future<void> _saveCache(List<String> all) async {
+    try {
+      await Store.setStr(_cacheKey, all.take(_limit).join('\n'));
+      await Store.setStr(_timeKey, '${DateTime.now().millisecondsSinceEpoch}');
+    } catch (_) {}
+  }
 
-    final all = <String>[...cached];
+  /// خواندن از همهٔ منابع و ادغام با `base`. آرایهٔ دوم یعنی حداقل یک منبع
+  /// واقعاً جواب داده (پس ارزش دارد کش را به‌روز کنیم).
+  /// کل زمان خواندن حداکثر `deadline` است تا اولین اجرا (بدون کش) هم نتواند
+  /// بودجهٔ پینگ Tor را ببلعد.
+  static Future<(List<String>, bool)> _mergeFetch(List<String> base,
+      {Duration deadline = const Duration(seconds: 12)}) async {
+    final all = <String>[...base];
     final seen = <String>{for (final l in all) _keyOf(l)};
+    var gained = 0;
+    var ok = false;
+    final sw = Stopwatch()..start();
     for (final url in sources) {
+      if (sw.elapsed > deadline) break;
       try {
         final client = HttpClient()
           ..connectionTimeout = const Duration(seconds: 4);
@@ -96,43 +144,69 @@ class TorBridges {
               .join()
               .timeout(const Duration(seconds: 6));
           if (res.statusCode == 200) {
+            ok = true;
+            final before = all.length;
             for (final l in _parse(body)) {
               if (seen.add(_keyOf(l))) all.add(l);
             }
+            gained += all.length - before;
           }
         } finally {
           client.close(force: true);
         }
       } catch (_) {
-        // منبع در دسترس نیست؛ پل‌های کش‌شده یا داخلی کافی است.
+        // منبع در دسترس نیست؛ منابع بعدی یا کش/فایل داخلی کافی است.
       }
-      if (all.length >= _limit) break;
+      if (gained >= _enoughFresh) break;
+    }
+    return (all, ok);
+  }
+
+  /// خواندن لیست (از کش تازه یا از منبع). `force=true` یعنی دوباره از منبع بگیر.
+  ///
+  /// اگر کش کهنه باشد، همان لحظه برگردانده می‌شود و تازه‌سازی در پس‌زمینه می‌رود؛
+  /// قبلاً همین تازه‌سازیِ کندِ شبکه (وقتی GitHub بسته بود) داخل بودجهٔ پینگ Tor
+  /// می‌نشست و پینگ همیشه -1 می‌شد.
+  static Future<List<String>> load({bool force = false}) async {
+    if (_loaded && !force && _pool.isNotEmpty) {
+      return List<String>.unmodifiable(_pool);
     }
 
+    final cached = _cached();
+    final at = int.tryParse(Store.getStr(_timeKey)) ?? 0;
+    final fresh =
+        DateTime.now().millisecondsSinceEpoch - at < _maxAge.inMilliseconds;
+
+    if (!force && cached.isNotEmpty && fresh) {
+      _setPool(cached);
+      return List<String>.unmodifiable(_pool);
+    }
+
+    if (!force && cached.isNotEmpty) {
+      // کش کهنه: همین الان برگردان؛ تازه‌سازی بدون مسدود کردن پینگ ادامه یابد.
+      _setPool(cached);
+      unawaited(() async {
+        final (all, ok) = await _mergeFetch(cached);
+        if (ok) {
+          await _saveCache(all);
+          _setPool(all);
+        }
+      }());
+      return List<String>.unmodifiable(_pool);
+    }
+
+    // کش نداریم (یا تازه‌سازی اجباری): همین‌جا از شبکه بخوان.
+    var (all, ok) = await _mergeFetch(cached);
     if (all.isEmpty) {
       try {
         final txt = await rootBundle.loadString(
           'assets/tor/bridges-webtunnel.txt',
         );
-        all.addAll(_parse(txt));
+        all = _parse(txt);
       } catch (_) {}
     }
-
-    if (all.isNotEmpty) {
-      try {
-        await Store.setStr(_cacheKey, all.take(_limit).join('\n'));
-        await Store.setStr(
-          _timeKey,
-          '${DateTime.now().millisecondsSinceEpoch}',
-        );
-      } catch (_) {}
-    }
-
-    _pool
-      ..clear()
-      ..addAll(all.take(_limit));
-    _loaded = true;
-    lastCount = _pool.length;
+    if (all.isNotEmpty) await _saveCache(all);
+    _setPool(all);
     return List<String>.unmodifiable(_pool);
   }
 
@@ -166,5 +240,38 @@ class TorBridges {
       }
     }
     return out.take(take).toList();
+  }
+
+  /// ساخت خودکار کانفیگ‌های Tor: یک‌بار بعد از نصب/به‌روزرسانی اجرا می‌شود
+  /// تا کاربر چند کانفیگ (پیش‌فرض ۶) داشته باشد، نه فقط یکی.
+  /// کانفیگ تکیِ نسخه‌های قدیمی (`tor://webtunnel#...`) هم حذف می‌شود.
+  static Future<void> ensureConfigs() async {
+    try {
+      // موتور Tor فقط روی اندروید وجود دارد (libtor.so)؛ دسکتاپ کانفیگ مرده نمی‌خواهد.
+      if (!Platform.isAndroid) return;
+      if (Store.getBool('tor_seeded', false)) return;
+      final count = groupCount();
+      for (final c in List<Map<String, dynamic>>.from(Store.customConfigs)) {
+        if ('${c['link']}' == 'tor://webtunnel#Tor + WebTunnel') {
+          await Store.removeCustom('${c['id']}');
+        }
+      }
+      for (final g in groups.take(count)) {
+        final link = 'tor://${g.key}#${g.name}';
+        if (Store.customConfigs.any((e) => '${e['link']}' == link)) continue;
+        await Store.addCustom(<String, dynamic>{
+          'id': 'custom-tor-${g.key}',
+          'name': g.name,
+          'quotaGb': 0,
+          'expires': '',
+          'link': link,
+          'protocol': 'tor',
+          'transport': 'tcp',
+          'country': 'Tor Network',
+          'code': '',
+        });
+      }
+      await Store.setBool('tor_seeded', true);
+    } catch (_) {}
   }
 }

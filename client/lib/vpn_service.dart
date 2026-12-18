@@ -903,9 +903,9 @@ class VpnService with WidgetsBindingObserver {
         f = Platform.isAndroid ? _android.delay(link, info.outbound!, dns: _dnsXray()) : (_desktop ? _winDelay(link) : Future<int>.value(-1));
       }
 
-      // تایم‌اوت بیرونی: sing-box تا ~۱۷ ثانیه، Tor تا ~۷۲ ثانیه (۶۰ بالا آمدن + ۱۲ پروکسی)
+      // تایم‌اوت بیرونی: sing-box تا ~۱۷ ثانیه، Tor تا ~۱۱۴ ثانیه (۱۲ خواندن پل + ۹۰ بالا آمدن + ۱۲ پروکسی)
       // کار می‌کنند؛ ۱۴ ثانیه همیشه زودتر می‌رسید و پینگ حتی با هسته‌ی سالم -1 می‌شد.
-      final budget = useGate ? 28 : (info.engine == 'singbox' ? 24 : (info.engine == 'tor' ? 115 : 14));
+      final budget = useGate ? 28 : (info.engine == 'singbox' ? 24 : (info.engine == 'tor' ? 140 : 14));
       ms = await f.timeout(Duration(seconds: budget), onTimeout: () => -1);
     } catch (_) {
       ms = -1;
