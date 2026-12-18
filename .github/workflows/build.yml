@@ -262,7 +262,8 @@ jobs:
           for abi in arm64-v8a armeabi-v7a x86_64; do test -s "client/android/app/src/main/jniLibs/$abi/libsingbox.so" || { echo "::error::libsingbox.so missing for $abi"; exit 1; }; done
           # موتور Tor + WebTunnel: libtor.so و libwebtunnel.so از مخزن Blackdey (لایسنس هر دو پروژه copyleft؛ منبع در CHANGES.txt)
           BD=https://raw.githubusercontent.com/luciferee6ih/blackdey/main/app/src/main/jniLibs
-          # armeabi-v7a هم لازم است: APK ۳۲ بیتی بدون libtor.so اصلاً Tor ندارد (پینگ/اتصال Tor همیشه -1 می‌شد)
+          # هر سه ABIیی که build پایین می‌سازد باید libtor.so داشته باشند؛
+          # armeabi-v7a قبلاً جا افتاده بود و روی گوشی‌های 32 بیتی Tor اصلاً بالا نمی‌آمد.
           for lib in libtor.so libwebtunnel.so; do
             for abi in arm64-v8a armeabi-v7a; do
               curl -fsSL -o "client/android/app/src/main/jniLibs/$abi/$lib" "$BD/$abi/$lib" || { echo "::error::$lib ($abi) download failed"; exit 1; }
@@ -271,7 +272,7 @@ jobs:
           done
           for abi in arm64-v8a armeabi-v7a; do
             for lib in libtor.so libwebtunnel.so; do
-              test -s "client/android/app/src/main/jniLibs/$abi/$lib" || { echo "::error::$lib missing for $abi after download"; exit 1; }
+              test -s "client/android/app/src/main/jniLibs/$abi/$lib" || { echo "::error::$abi/$lib missing after download"; exit 1; }
             done
           done
           python3 tools/prepare_firefox_android.py client
@@ -382,17 +383,32 @@ jobs:
           fi
 
       - name: Publish to public update mirror (in-app updater, no token needed)
-        continue-on-error: true
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.UPDATE_MIRROR_TOKEN }}
           MIRROR_REPO: sasa200000/privpn-updates
         run: |
           set -uo pipefail
-          if [ -z "${GH_TOKEN:-}" ]; then echo "::warning::UPDATE_MIRROR_TOKEN is not set; skipping mirror publish"; exit 0; fi
+          # اپ برای بروزرسانی فقط این ریپوی عمومی را می‌خواند. اگر اینجا شکست بخورد
+          # نسخه‌ی جدید هرگز به کاربر نمی‌رسد، پس بیلد باید قرمز شود نه اینکه
+          # continue-on-error آن را پنهان کند (علت گیر کردن mirror روی v1.0.38).
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::UPDATE_MIRROR_TOKEN is not set; $MIRROR_REPO would never receive a release"
+            exit 1
+          fi
           TAG="v1.0.${{ github.run_number }}"
-          gh release view "$TAG" --repo "$MIRROR_REPO" >/dev/null 2>&1 ||          gh release create "$TAG" --repo "$MIRROR_REPO" --title "Privpn VPN $TAG" --notes "Automatic build $TAG" --latest || sleep 8
+          for attempt in 1 2 3; do
+            if gh release view "$TAG" --repo "$MIRROR_REPO" >/dev/null 2>&1; then break; fi
+            if gh release create "$TAG" --repo "$MIRROR_REPO" --title "Privpn VPN $TAG" --notes "Automatic build $TAG" --latest; then break; fi
+            echo "::warning::mirror publish attempt $attempt failed; retrying in 15s"
+            sleep 15
+          done
+          if ! gh release view "$TAG" --repo "$MIRROR_REPO" >/dev/null 2>&1; then
+            echo "::error::could not create $TAG on $MIRROR_REPO — UPDATE_MIRROR_TOKEN is likely expired or revoked"
+            exit 1
+          fi
           gh release upload "$TAG" out/PrivpnVPN-Android-*.apk --repo "$MIRROR_REPO" --clobber
+          echo "Published $TAG to $MIRROR_REPO"
 
   windows:
     if: ${{ inputs.windows && !inputs.simulator }}
