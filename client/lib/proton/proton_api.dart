@@ -1,0 +1,492 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:crypto/crypto.dart';
+
+import '../store.dart';
+import 'proton_srp.dart';
+
+/// Proton VPN API client — login (SRP-6a), session refresh, certificate
+/// registration and WireGuard config generation.
+///
+/// Base URL and headers are LIVE-verified against vpn-api.proton.me
+/// (see skill `third-party-api-integration`, references/proton-api.md).
+class ProtonApi {
+  static const _base = 'https://vpn-api.proton.me';
+  // Impersonates the official Linux client (version-gated: older strings get 5003).
+  static const _appVersion = 'linux-vpn-gui@6.6.0+x86-64';
+  static const _userAgent = 'ProtonVPN/6.6.0 (Linux; ubuntu/26.04)';
+  static const _kSession = 'proton_session';
+  static const _kKey = 'proton_keypair';
+  static const _kCertAt = 'proton_cert_at';
+
+  /// How many configs `fetchConfigs` creates (best servers, distinct countries).
+  static const configCount = 6;
+
+  // ---------------------------------------------------------------- session
+
+  static ProtonSession? get session {
+    final raw = Store.getStr(_kSession);
+    if (raw.isEmpty) return null;
+    try {
+      return ProtonSession.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String? get username => session?.username;
+
+  static Future<void> logout() => Store.setStr(_kSession, '');
+
+  static Future<void> _saveSession(ProtonSession s) =>
+      Store.setStr(_kSession, jsonEncode(s.toJson()));
+
+  // ---------------------------------------------------------------- errors
+
+  static String _msg(int code, String? err) {
+    switch (code) {
+      case 8002:
+        return 'نام کاربری یا رمز عبور نادرست است';
+      case 8003:
+      case 10013:
+        return 'ورود دو مرحله‌ای لازم است — کد TOTP را وارد کنید';
+      case 5003:
+        return 'نسخهٔ اپ مورد تأیید Proton نیست';
+      case 2028:
+        return 'محدودیت تعداد گواهی — کمی بعد دوباره تلاش کنید';
+      case 429:
+        return 'درخواست‌ها زیاد است — کمی صبر کنید';
+      case 9001:
+        return 'کپچای Proton لازم است';
+      default:
+        return (err != null && err.isNotEmpty) ? err : 'خطای Proton (کد $code)';
+    }
+  }
+
+  // ---------------------------------------------------------------- http
+
+  static Future<Map<String, dynamic>> _req(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    ProtonSession? s,
+    String? hvToken,
+  }) async {
+    final c = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final rq = await c.openUrl(method, Uri.parse('$_base$path'));
+      rq.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+      rq.headers.set('x-pm-appversion', _appVersion);
+      rq.headers.set('x-pm-apiversion', '4');
+      rq.headers.set(HttpHeaders.userAgentHeader, _userAgent);
+      if (s != null) {
+        rq.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${s.accessToken}');
+        rq.headers.set('x-pm-uid', s.uid);
+      }
+      if (hvToken != null) {
+        rq.headers.set('x-pm-human-verification-token', hvToken);
+        rq.headers.set('x-pm-human-verification-token-type', 'captcha');
+      }
+      if (body != null) rq.add(utf8.encode(jsonEncode(body)));
+      final resp = await rq.close().timeout(const Duration(seconds: 30));
+      final text = await resp.transform(utf8.decoder).join();
+
+      Map<String, dynamic> j;
+      try {
+        j = jsonDecode(text) as Map<String, dynamic>;
+      } catch (_) {
+        throw ProtonException(resp.statusCode, 'پاسخ نامعتبر از سرور Proton');
+      }
+      final code = (j['Code'] as num?)?.toInt() ?? resp.statusCode;
+
+      // Human verification (captcha): HTTP 422, body Code 9001.
+      if (code == 9001) {
+        final d = j['Details'];
+        final details = d is Map<String, dynamic> ? d : const <String, dynamic>{};
+        final token = details['HumanVerificationToken'] as String?;
+        final url = details['WebUrl'] as String? ??
+            (token != null
+                ? 'https://verify.proton.me/?methods=captcha&token=$token'
+                : null);
+        throw ProtonException(9001, _msg(9001, null),
+            verifyUrl: url, verifyToken: token);
+      }
+      if (code != 1000 && code != 1001) {
+        throw ProtonException(code, _msg(code, j['Error'] as String?));
+      }
+      return j;
+    } on ProtonException {
+      rethrow;
+    } on TimeoutException {
+      throw ProtonException(-2, 'پاسخی از Proton نرسید — اینترنت را بررسی کنید');
+    } on SocketException {
+      throw ProtonException(-1, 'اتصال به Proton برقرار نشد');
+    } on HandshakeException {
+      throw ProtonException(-1, 'اتصال امن به Proton برقرار نشد');
+    } finally {
+      c.close(force: true);
+    }
+  }
+
+  // ---------------------------------------------------------------- login
+
+  /// SRP-6a login. [totp] is required when the account has TOTP 2FA
+  /// (throws [ProtonNeed2fa] first so the UI can show the code field).
+  /// [hvToken] replays a solved captcha challenge (see [ProtonException.verifyToken]).
+  static Future<ProtonSession> login(
+    String username,
+    String password, {
+    String? totp,
+    String? hvToken,
+  }) async {
+    final u = username.trim();
+    final info = await _req(
+      'POST',
+      '/core/v4/auth/info',
+      body: {'Username': u, 'Intent': 'Proton'},
+      hvToken: hvToken,
+    );
+
+    final version = (info['Version'] as num?)?.toInt() ?? 4;
+    final modulus = ProtonSrp.stripModulus(info['Modulus'] as String);
+    final salt = base64.decode(info['Salt'] as String);
+    final bEphemeral = base64.decode(info['ServerEphemeral'] as String);
+    final srpSession = info['SRPSession'] as String;
+
+    final twoFa = info['2FA'];
+    final totpEnabled = twoFa is Map && ((twoFa['TOTP'] as num?)?.toInt() ?? 0) == 1;
+    if (totpEnabled && (totp == null || totp.trim().isEmpty)) {
+      throw const ProtonNeed2fa();
+    }
+
+    final p = ProtonSrp.proofs(
+      modulus: modulus,
+      salt: salt,
+      password: password,
+      serverEphemeral: bEphemeral,
+      version: version,
+    );
+
+    final authBody = <String, dynamic>{
+      'Username': u,
+      'ClientEphemeral': base64.encode(p.clientEphemeral),
+      'ClientProof': base64.encode(p.clientProof),
+      'SRPSession': srpSession,
+      'PersistentCookies': 0,
+      if (totpEnabled) 'TwoFactorCode': totp!.trim(),
+    };
+
+    Map<String, dynamic> r;
+    try {
+      r = await _req('POST', '/core/v4/auth', body: authBody, hvToken: hvToken);
+    } on ProtonException catch (e) {
+      if (e.code == 8003 || e.code == 10013) throw const ProtonNeed2fa();
+      rethrow;
+    }
+
+    // The server must prove it knows the password-derived verifier too.
+    final expected = base64.encode(p.expectedServerProof);
+    final got = r['ServerProof'] as String?;
+    if (got != expected) {
+      throw const ProtonException(0, 'تأیید هویت سرور ناموفق بود — اتصال قطع شد');
+    }
+
+    final expiresIn = (r['ExpiresIn'] as num?)?.toInt() ?? 2592000;
+    final s = ProtonSession(
+      uid: r['UID'] as String,
+      accessToken: r['AccessToken'] as String,
+      refreshToken: r['RefreshToken'] as String,
+      username: u,
+      expiresAt: DateTime.now().millisecondsSinceEpoch + expiresIn * 1000,
+    );
+    await _saveSession(s);
+    return s;
+  }
+
+  /// Session that is valid for at least the next 7 days (refreshing if needed).
+  static Future<ProtonSession> _validSession() async {
+    var s = session;
+    if (s == null) {
+      throw const ProtonException(401, 'اول وارد حساب Proton شوید');
+    }
+    final sevenDays = 7 * 24 * 3600 * 1000;
+    if (DateTime.now().millisecondsSinceEpoch > s.expiresAt - sevenDays) {
+      final r = await _req(
+        'POST',
+        '/core/v4/auth/refresh',
+        body: {
+          'ResponseType': 'token',
+          'GrantType': 'refresh_token',
+          'RefreshToken': s.refreshToken,
+          'RedirectURI': 'http://protonmail.ch',
+        },
+        s: s,
+      );
+      final access = r['AccessToken'] as String?;
+      if (access == null) {
+        throw const ProtonException(401, 'نشست منقضی شده — دوباره وارد شوید');
+      }
+      final expiresIn = (r['ExpiresIn'] as num?)?.toInt() ?? 2592000;
+      s = ProtonSession(
+        uid: s.uid,
+        accessToken: access,
+        refreshToken: (r['RefreshToken'] as String?) ?? s.refreshToken,
+        username: s.username,
+        expiresAt: DateTime.now().millisecondsSinceEpoch + expiresIn * 1000,
+      );
+      await _saveSession(s);
+    }
+    return s;
+  }
+
+  // ---------------------------------------------------------------- keys
+
+  static String _wrap64(String s) {
+    final b = StringBuffer();
+    for (var i = 0; i < s.length; i += 64) {
+      b.writeln(s.substring(i, i + 64 > s.length ? s.length : i + 64));
+    }
+    return b.toString().trimRight();
+  }
+
+  /// Ed25519 keypair generated ONCE and persisted: the certificate registers
+  /// it with Proton and the WireGuard private key is derived from the same
+  /// seed — regenerating would invalidate every saved config.
+  static Future<ProtonKeys> _keys() async {
+    final raw = Store.getStr(_kKey);
+    if (raw.isNotEmpty) {
+      try {
+        return ProtonKeys.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      } catch (_) {
+        // fall through and regenerate
+      }
+    }
+    final kp = await Ed25519().newKeyPair();
+    final seed = await kp.extractPrivateKeyBytes();
+    final pub = (await kp.extractPublicKey()).bytes;
+
+    // libsodium crypto_sign_ed25519_sk_to_curve25519: clamp(SHA512(seed)[0..32])
+    final h = sha512.convert(seed).bytes;
+    h[0] &= 0xf8;
+    h[31] &= 0x7f;
+    h[31] |= 0x40;
+    final wgPriv = base64.encode(h.sublist(0, 32));
+
+    // SPKI DER for Ed25519: 302A300506032B6570032100 ‖ pubkey
+    final der = <int>[0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00, ...pub];
+    final pem = '-----BEGIN PUBLIC KEY-----\n${_wrap64(base64.encode(der))}\n-----END PUBLIC KEY-----\n';
+
+    final keys = ProtonKeys(seed: seed, wgPriv: wgPriv, pem: pem);
+    await Store.setStr(_kKey, jsonEncode(keys.toJson()));
+    return keys;
+  }
+
+  /// Register the key with Proton (`POST /vpn/v1/certificate`), at most once
+  /// per 6 days (Duration is 10080 min = 7 days). 2028 = rate limit; the
+  /// previous registration is usually still valid, so treat it as soft-success.
+  static Future<void> _certificate(ProtonSession s, ProtonKeys keys) async {
+    final registeredAt = int.tryParse(Store.getStr(_kCertAt)) ?? 0;
+    final stale = DateTime.now().millisecondsSinceEpoch - registeredAt > 6 * 24 * 3600 * 1000;
+    if (!stale) return;
+    final dev = Store.deviceId;
+    try {
+      await _req(
+        'POST',
+        '/vpn/v1/certificate',
+        body: {
+          'ClientPublicKey': keys.pem,
+          'ClientPublicKeyMode': 'EC',
+          'Mode': 'persistent',
+          'DeviceName': 'privpn-${dev.length > 8 ? dev.substring(0, 8) : dev}',
+          'Duration': '10080 min',
+          'Features': {
+            'netshield-level': 0,
+            'moderate-nat': false,
+            'port-forwarding': false,
+            'vpn-accelerator': false,
+            'bouncing': true,
+          },
+        },
+        s: s,
+      );
+      await Store.setStr(_kCertAt, '${DateTime.now().millisecondsSinceEpoch}');
+    } on ProtonException catch (e) {
+      if (e.code == 2028) return;
+      rethrow;
+    }
+  }
+
+  // ---------------------------------------------------------------- configs
+
+  /// Fetch the server list and save up to [configCount] `proton://` custom
+  /// configs (replacing previous ones). Returns how many were saved.
+  static Future<int> fetchConfigs() async {
+    final s = await _validSession();
+    final keys = await _keys();
+    await _certificate(s, keys);
+
+    final vpn = await _req('GET', '/vpn/v2', s: s);
+    final vpnInfo = vpn['VPN'];
+    final maxTier = (vpnInfo is Map ? (vpnInfo['MaxTier'] as num?)?.toInt() : null) ?? 0;
+
+    final lg = await _req('GET', '/vpn/v1/logicals', s: s);
+    final raw = lg['LogicalServers'];
+    if (raw is! List || raw.isEmpty) {
+      throw const ProtonException(0, 'لیست سرورها خالی بود — دوباره تلاش کنید');
+    }
+
+    // eligible: online logical, within plan tier, with an online IPv4 entry server
+    final entries = <({Map<String, dynamic> ls, Map<String, dynamic> phys})>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final ls = Map<String, dynamic>.from(item);
+      if (((ls['Status'] as num?)?.toInt() ?? 0) != 1) continue;
+      if (((ls['Tier'] as num?)?.toInt() ?? 0) > maxTier) continue;
+      final physRaw = ls['Servers'];
+      if (physRaw is! List) continue;
+      Map<String, dynamic>? best;
+      for (final p0 in physRaw) {
+        if (p0 is! Map) continue;
+        final p = Map<String, dynamic>.from(p0);
+        if (((p['Status'] as num?)?.toInt() ?? 0) != 1) continue;
+        final ip = p['EntryIP'] as String?;
+        if (ip == null || ip.isEmpty) continue;
+        if (best == null) {
+          best = p;
+        } else {
+          final bestIp = best['EntryIP'].toString();
+          // prefer IPv4 (the singbox link parser handles bare v4 best)
+          if (!bestIp.contains('.') && ip.contains('.')) best = p;
+        }
+      }
+      if (best != null) entries.add((ls: ls, phys: best));
+    }
+    if (entries.isEmpty) {
+      throw const ProtonException(0, 'سرور رایگان مناسبی پیدا نشد');
+    }
+
+    // Lowest Score wins (official clients: get_fastest_in_country /
+    // getBestScoreServer), ties broken by lower Load.
+    entries.sort((a, b) {
+      final sa = (a.ls['Score'] as num?)?.toDouble() ?? 0;
+      final sb = (b.ls['Score'] as num?)?.toDouble() ?? 0;
+      if (sa != sb) return sa.compareTo(sb);
+      return (((a.ls['Load'] as num?)?.toInt() ?? 0)
+          .compareTo((b.ls['Load'] as num?)?.toInt() ?? 0));
+    });
+
+    // best per distinct exit country first, then fill with the rest
+    final picked = <({Map<String, dynamic> ls, Map<String, dynamic> phys})>[];
+    final countries = <String>{};
+    for (final e in entries) {
+      if (picked.length >= configCount) break;
+      final c = e.ls['ExitCountry'] as String? ?? '';
+      if (countries.add(c)) picked.add(e);
+    }
+    for (final e in entries) {
+      if (picked.length >= configCount) break;
+      if (!picked.contains(e)) picked.add(e);
+    }
+
+    // replace previous proton configs
+    for (final c in List.of(Store.customConfigs)) {
+      final id = '${c['id']}';
+      if (id.startsWith('proton-')) await Store.removeCustom(id);
+    }
+
+    var n = 0;
+    for (final e in picked) {
+      final ip = e.phys['EntryIP'] as String;
+      final pk = e.phys['X25519PublicKey'] as String?;
+      if (pk == null || pk.isEmpty) continue;
+      final name = 'Proton · ${e.ls['Name'] ?? ip}';
+      final link = 'proton://${keys.wgPriv}@$ip:51820'
+          '?publickey=${Uri.encodeQueryComponent(pk)}'
+          '&address=10.2.0.2/32'
+          '#${Uri.encodeComponent(name)}';
+      await Store.addCustom({
+        'id': 'proton-${e.ls['ID'] ?? 'srv$n'}',
+        'name': name,
+        'link': link,
+        'protocol': 'wireguard',
+        'transport': 'udp',
+        'country': e.ls['ExitCountry'] as String? ?? '',
+        'code': e.ls['ExitCountry'] as String? ?? '',
+        'tier': ((e.ls['Tier'] as num?)?.toInt() ?? 0) >= 2 ? 'plus' : 'free',
+      });
+      n++;
+    }
+    if (n == 0) {
+      throw const ProtonException(0, 'هیچ سروری کلید WireGuard معتبر نداشت');
+    }
+    return n;
+  }
+}
+
+// ------------------------------------------------------------------ models
+
+class ProtonException implements Exception {
+  final int code;
+  final String message;
+
+  /// Set for captcha (9001): open in a browser, solve, then retry login with
+  /// [verifyToken] as `hvToken`.
+  final String? verifyUrl;
+  final String? verifyToken;
+  const ProtonException(this.code, this.message, {this.verifyUrl, this.verifyToken});
+  @override
+  String toString() => message;
+}
+
+class ProtonNeed2fa implements Exception {
+  const ProtonNeed2fa();
+}
+
+class ProtonSession {
+  final String uid;
+  final String accessToken;
+  final String refreshToken;
+  final String username;
+  final int expiresAt; // epoch ms
+  const ProtonSession({
+    required this.uid,
+    required this.accessToken,
+    required this.refreshToken,
+    required this.username,
+    required this.expiresAt,
+  });
+  Map<String, dynamic> toJson() => {
+        'uid': uid,
+        'access': accessToken,
+        'refresh': refreshToken,
+        'username': username,
+        'expiresAt': expiresAt,
+      };
+  factory ProtonSession.fromJson(Map<String, dynamic> j) => ProtonSession(
+        uid: j['uid'] as String,
+        accessToken: j['access'] as String,
+        refreshToken: j['refresh'] as String,
+        username: j['username'] as String? ?? '',
+        expiresAt: (j['expiresAt'] as num?)?.toInt() ?? 0,
+      );
+}
+
+class ProtonKeys {
+  final List<int> seed;
+  final String wgPriv; // base64 X25519 private key (wireguard format)
+  final String pem; // Ed25519 SPKI PEM (certificate input)
+  const ProtonKeys({required this.seed, required this.wgPriv, required this.pem});
+  Map<String, dynamic> toJson() => {
+        'seed': base64.encode(seed),
+        'wgPriv': wgPriv,
+        'pem': pem,
+      };
+  factory ProtonKeys.fromJson(Map<String, dynamic> j) => ProtonKeys(
+        seed: base64.decode(j['seed'] as String),
+        wgPriv: j['wgPriv'] as String,
+        pem: j['pem'] as String,
+      );
+}

@@ -18,6 +18,8 @@ import 'connect_glass.dart';
 import 'sim_env.dart';
 import 'connect_globe.dart';
 import 'dot_map.dart';
+import 'proton/proton_api.dart';
+import 'proton/proton_login_page.dart';
 import 'geo_atlas.dart';
 import 'fx_backdrop.dart';
 import 'light_dance.dart';
@@ -2324,6 +2326,34 @@ class _EnginesPageState extends State<EnginesPage> {
     }
   }
 
+  // ------------------------------------------------ Proton VPN (اکانت + کانفیگ)
+  bool _busyProton = false;
+
+  Future<void> _goProtonLogin() async {
+    final n = await Navigator.push<dynamic>(
+        context, MaterialPageRoute(builder: (_) => const ProtonLoginPage()));
+    if (!mounted) return;
+    setState(() {});
+    if (n is int) snack(context, '$n کانفیگ Proton اضافه شد');
+  }
+
+  Future<void> _fetchProton() async {
+    setState(() => _busyProton = true);
+    try {
+      final n = await ProtonApi.fetchConfigs();
+      if (mounted) snack(context, '$n کانفیگ Proton دریافت شد');
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    } finally {
+      if (mounted) setState(() => _busyProton = false);
+    }
+  }
+
+  Future<void> _protonLogout() async {
+    await ProtonApi.logout();
+    if (mounted) setState(() {});
+  }
+
   Future<void> _askTorCount() async {
     final p = P.of(context);
     final current = TorBridges.groupCount();
@@ -2457,6 +2487,69 @@ class _EnginesPageState extends State<EnginesPage> {
                     child: const Text('تعداد / تازه کردن پلها', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
                   ))),
                 ]),
+              ]),
+            ),
+            // ---------- Proton VPN (اکانت + کانفیگ WireGuard) ----------
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: p.card,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFF8B5CF6).withOpacity(0.45)),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF8B5CF6)),
+                    child: const Icon(Icons.verified_user, color: Colors.white, size: 22),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Proton VPN (با اکانت خودت)', style: TextStyle(color: p.text, fontSize: 15.5, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 2),
+                      Text('ثبت‌نام رایگان، وارد شو؛ کانفیگ‌های WireGuardِ بهترین سرورها خودکار ساخته و اضافه می‌شوند.',
+                          style: TextStyle(color: p.sub, fontSize: 11.5, height: 1.5)),
+                    ]),
+                  ),
+                ]),
+                const SizedBox(height: 12),
+                if (ProtonApi.session == null)
+                  Row(children: [
+                    Expanded(child: SizedBox(height: 46, child: FilledButton(
+                      onPressed: () => startProtonSignUp(context),
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF8B5CF6), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                      child: const Text('ثبت‌نام رایگان', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                    ))),
+                    const SizedBox(width: 8),
+                    Expanded(child: SizedBox(height: 46, child: OutlinedButton(
+                      onPressed: _goProtonLogin,
+                      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFC4B5FD), side: const BorderSide(color: Color(0xFF8B5CF6)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                      child: const Text('ورود با اکانت', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                    ))),
+                  ])
+                else ...[
+                  Row(children: [
+                    Expanded(child: SizedBox(height: 46, child: FilledButton(
+                      onPressed: _busyProton ? null : _fetchProton,
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF8B5CF6), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                      child: _busyProton
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : const Text('دریافت کانفیگ‌ها', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                    ))),
+                    const SizedBox(width: 8),
+                    Expanded(child: SizedBox(height: 46, child: OutlinedButton(
+                      onPressed: _protonLogout,
+                      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFF87171), side: const BorderSide(color: Color(0xFF7F1D1D)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                      child: const Text('خروج از حساب', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                    ))),
+                  ]),
+                  const SizedBox(height: 8),
+                  Text('ورود شده: ${ProtonApi.username}', style: const TextStyle(color: Color(0xFFC4B5FD), fontSize: 12)),
+                ],
               ]),
             ),
             const SizedBox(height: 16),
