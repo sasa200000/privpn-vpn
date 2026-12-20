@@ -234,6 +234,30 @@ class Store {
   static List<Map<String, dynamic>> get customConfigs => _custom;
   static bool isCustom(Map<String, dynamic> c) => '${c['id']}'.startsWith('custom-');
 
+  /// کانفیگ‌هایی که یا کاربر اضافه کرده یا خودِ اپ برایش ساخته (Proton /
+  /// Windscribe)؛ همه قابل حذف‌اند. `isCustom` فقط کانفیگ‌های دستی را می‌گیرد
+  /// و به‌خاطر همین دکمهٔ حذفِ کانفیگ‌های پروتون/وینداسکرایب نمی‌آمد.
+  static bool isRemovable(Map<String, dynamic> c) {
+    final id = '${c['id']}';
+    return id.startsWith('custom-') ||
+        id.startsWith('proton-') ||
+        id.startsWith('windscribe-');
+  }
+
+  /// حذف همهٔ کانفیگ‌هایی که با [prefix] شروع می‌شوند (مثلاً `proton-`).
+  /// تعداد حذف‌شده را برمی‌گرداند.
+  static Future<int> removeByPrefix(String prefix) async {
+    final before = _custom.length;
+    _custom = _custom.where((e) => !'${e['id']}'.startsWith(prefix)).toList();
+    final n = before - _custom.length;
+    if (n == 0) return 0;
+    await _p.setString('customConfigs', jsonEncode(_custom));
+    if (serverId.startsWith(prefix)) await setServerId('');
+    _merge();
+    applySelection();
+    return n;
+  }
+
   static void _merge() {
     configs.value = [..._custom, ..._server];
   }

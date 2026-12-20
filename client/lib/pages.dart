@@ -1750,18 +1750,20 @@ class _LocationsPageState extends State<LocationsPage> {
               if (fav) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.star_rounded, color: Colors.amber, size: 16)),
             ]),
           ),
-          if (Store.isCustom(c)) ...[
+          if (Store.isCustom(c))
             InkWell(
               borderRadius: BorderRadius.circular(16),
               onTap: () => _addCustomConfig(context, edit: c),
               child: Padding(padding: const EdgeInsets.all(5), child: Icon(Icons.edit_rounded, size: 18, color: p.accent2)),
             ),
+          // حذف برای همهٔ کانفیگ‌های قابل حذف، نه فقط دستی‌ها —
+          // کانفیگ‌های ساخته‌شدهٔ Proton/Windscribe هم باید پاک شوند.
+          if (Store.isRemovable(c))
             InkWell(
               borderRadius: BorderRadius.circular(16),
               onTap: () => _deleteCustom(c),
               child: const Padding(padding: EdgeInsets.all(5), child: Icon(Icons.delete_outline_rounded, size: 19, color: Colors.redAccent)),
             ),
-          ],
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => _pingOne(c),
@@ -2415,6 +2417,39 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
+  /// حذف همهٔ کانفیگ‌های ساخته‌شدهٔ یک موتور (`proton-` / `windscribe-`).
+  Future<void> _purgeProvider(String prefix, String label) async {
+    final p = P.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('حذف کانفیگ‌های $label',
+            style: TextStyle(color: p.text, fontSize: 16, fontWeight: FontWeight.bold)),
+        content: Text(
+            'همهٔ کانفیگ‌های ساخته‌شدهٔ $label حذف شوند؟ بعداً با «دریافت کانفیگ‌ها» دوباره ساخته می‌شوند.',
+            style: TextStyle(color: p.sub, fontSize: 13, height: 1.6)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('انصراف')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final n = await Store.removeByPrefix(prefix);
+    if (!mounted) return;
+    setState(() {});
+    snack(context, n == 0 ? 'کانفیگی برای حذف نبود' : '$n کانفیگ $label حذف شد');
+  }
+
   // ------------------------------------------------- Windscribe (اکانت)
   bool _busyWs = false;
 
@@ -2685,6 +2720,15 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
                   ]),
                   const SizedBox(height: 8),
                   Text('ورود شده: ${ProtonApi.username}', style: const TextStyle(color: Color(0xFFC4B5FD), fontSize: 12)),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: () => _purgeProvider('proton-', 'Proton'),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Colors.redAccent),
+                      label: const Text('حذف همهٔ کانفیگ‌های ساخته‌شدهٔ Proton',
+                          style: TextStyle(color: Colors.redAccent, fontSize: 12.5)),
+                    ),
+                  ),
                 ],
               ]),
             ),
@@ -2777,6 +2821,15 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
                   ]),
                   const SizedBox(height: 8),
                   Text('ورود شده: ${WindscribeApi.session?.username ?? ''}', style: const TextStyle(color: Color(0xFF86EFAC), fontSize: 12)),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: () => _purgeProvider('windscribe-', 'Windscribe'),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Colors.redAccent),
+                      label: const Text('حذف همهٔ کانفیگ‌های ساخته‌شدهٔ Windscribe',
+                          style: TextStyle(color: Colors.redAccent, fontSize: 12.5)),
+                    ),
+                  ),
                 ],
               ]),
             ),

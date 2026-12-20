@@ -111,6 +111,8 @@ class WindscribeApi {
   static bool _loaded = false;
   static int _hostIdx = 0;
   static String _appVersion = _appVersions.first;
+  static String _secureToken = '';
+  static int _secureTokAt = 0;
   static final ValueNotifier<String> stage = ValueNotifier<String>('');
 
   // ------------------------------------------------------------- حساب
@@ -357,20 +359,47 @@ class WindscribeApi {
 
   // ------------------------------------------------------------- ورود
 
+  /// توکن امنیتی رسمی: همهٔ کلاینت‌های Windscribe قبل از `POST /Session`
+  /// از `AuthToken/login` می‌گیرند و به‌صورت `secure_token` می‌فرستند.
+  /// **بهترین تلاش است** — اگر این درخواست شکست بخورد ورود بدون آن ادامه
+  /// می‌یابد (تا اتصالِ بد، ورودِ درست را خراب نکند).
+  static Future<void> _fetchSecureToken(String user) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (_secureToken.isNotEmpty && now - _secureTokAt < 5 * 60 * 1000) return;
+    try {
+      final j = await _req('/AuthToken/login',
+          isLogin: true, extra: <String, String>{'username': user.trim()});
+      final d = j['data'];
+      final tok = d is Map ? '${d['token'] ?? ''}' : '';
+      if (tok.isNotEmpty) {
+        _secureToken = tok;
+        _secureTokAt = now;
+      }
+    } catch (_) {
+      // بهترین تلاش؛ بدون توکن ادامه می‌دهیم
+    }
+  }
+
   /// ورود با ایمیل/رمز. نسخهٔ ناسازگار کلاینت (1337) را خودکار با نسخهٔ
   /// بعدی امتحان می‌کند و نسخهٔ کارکرد را ذخیره می‌کند.
   static Future<WindscribeSession> login(String user, String pass,
       {String? totp}) async {
     final startedVersion = _appVersion;
     var tried = 0;
+    var tokenRetried = false;
     while (true) {
       tried++;
       try {
+        // کلاینت‌های رسمی Windscribe قبل از /Session حتماً `secure_token` را از
+        // AuthToken/login می‌گیرند؛ بدون آن سرور با 708 «Security token is
+        // required» جواب می‌دهد (و پشت‌سرِ زدن، محدودیت 707 هم می‌آید).
+        await _fetchSecureToken(user);
         final j = await _req('/Session',
             isLogin: true,
             extra: <String, String>{
               'username': user.trim(),
               'password': pass,
+              if (_secureToken.isNotEmpty) 'secure_token': _secureToken,
               if (totp != null && totp.isNotEmpty) '2fa_code': totp,
             });
         final d = j['data'];
@@ -395,6 +424,14 @@ class WindscribeApi {
             m.contains('two factor') ||
             m.contains('verification code')) {
           throw const WindscribeNeed2fa();
+        }
+        // 708: توکن امنیتی لازم/منقضی است → یک‌بار توکن تازه بگیر و دوباره
+        // بزن (بدون اینکه شمارندهٔ محدودیت 707 یک تلاش اضافه بسوزاند).
+        if (e.code == 708 && !tokenRetried) {
+          tokenRetried = true;
+          _secureToken = '';
+          _secureTokAt = 0;
+          continue;
         }
         // 1337: نسخهٔ کلاینت نامعتبر → نسخهٔ بعدی فهرست را امتحان کن
         if (e.code == 1337 && tried < _appVersions.length) {
