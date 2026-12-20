@@ -345,7 +345,6 @@ class _ProtonLoginPageState extends State<ProtonLoginPage> {
                   ),
                   Switch(
                     value: _auto,
-                    activeColor: const Color(0xFF2563EB),
                     onChanged: (v) async {
                       setState(() => _auto = v);
                       await ProtonApi.setAutoLoginOn(v);

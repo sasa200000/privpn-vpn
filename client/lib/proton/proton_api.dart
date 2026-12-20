@@ -6,9 +6,8 @@ import 'package:cryptography/cryptography.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
-import '../proxy_bridge.dart';
+import '../net_route.dart';
 import '../store.dart';
-import '../tor_engine.dart';
 import 'proton_srp.dart';
 
 /// Proton VPN API client — login (SRP-6a), session refresh, certificate
@@ -30,22 +29,12 @@ class ProtonApi {
   static int _baseIdx = 0;
 
   // ------------------------------------------------------------ مسیر (route)
-  // در شبکه‌های فیلترشده (ایران) دامنه‌های Proton بسته‌اند. چون خودِ اپ از
-  // تونل VPN مستثناست (`addDisallowedApplication` در پلاگین v2ray)، «وصل شدن
-  // به VPN» هم کمکی نمی‌کند؛ درخواست باید صریحاً از یک مسیرِ باز رد شود:
-  //  ۱) مسیری که آخرین بار جواب داده (سریع‌ترین)
-  //  ۲) مستقیم، اگر هنوز امتحان نشده باشد
-  //  ۳) پروکسی بالادستی کاربر (HTTP یا SOCKS5 از راه پل محلی)
-  //  ۴) موتور Tor با پل‌های WebTunnel (خودکار بالا می‌آید)
-  static const String _rDirect = '';
-  static const String _rUser = 'user';
-  static const String _rTor = 'tor';
-  static String? _pinned; // مسیرِ کارکردهٔ آخر؛ null یعنی هنوز معلوم نیست
-  static bool _directDead = false; // مستقیم جواب نداد → دوباره امتحان نشود
-  static int _torFailAt = 0; // شکستِ آخرین بالا آوردن Tor (cooldown)
+  // جزئیات مسیر در `NetRoute` (مشترک بین پروتون و Windscribe) پیاده شده؛
+  // نام‌های `NetRoute.tor` / `NetRoute.direct` / `NetRoute.user` همین‌جا هم
+  // استفاده می‌شوند.
 
   /// مرحلهٔ کاری که درخواست‌ها دارند انجام می‌دهند؛ صفحهٔ ورود نمایشش می‌دهد.
-  static final ValueNotifier<String> stage = ValueNotifier<String>('');
+  static ValueNotifier<String> get stage => NetRoute.stage;
 
   // Impersonates the official Linux client. Version-gated: stale values get
   // HTTP 422 Code 5003. Follows python-proton-vpn-api-core stable (7.0.0).
@@ -188,79 +177,20 @@ class ProtonApi {
   // ---------------------------------------------------------------- http
 
   // ---------------------------------------------------------------- مسیرها
+  // همه در `NetRoute` پیاده‌شده‌اند (مشترک با Windscribe).
 
-  /// ترتیب مسیرهایی که برای هر درخواست باید امتحان شوند.
-  static List<String> _routeOrder() {
-    final out = <String>[];
-    final p = _pinned;
-    if (p != null) out.add(p);
-    if (!_directDead && !out.contains(_rDirect)) out.add(_rDirect);
-    if (_upstreamRaw().isNotEmpty && !out.contains(_rUser)) out.add(_rUser);
-    return out;
-  }
+  static List<String> _routeOrder() =>
+      NetRoute.order(upstreamRaw: NetRoute.upstreamRaw());
 
-  static String _upstreamRaw() =>
-      Store.upstreamProxyEnabled ? Store.upstreamProxy.trim() : '';
-
-  /// رشتهٔ مناسب برای `HttpClient.findProxy` هر مسیر. dart:io فقط
-  /// `PROXY host:port` را می‌فهمد (کلمهٔ `SOCKS5 ...` خطای Invalid proxy
-  /// می‌دهد)؛ پورت Tor و پروکسی SOCKS5 کاربر پس از پلِ محلی به همین شکل
-  /// درمی‌آیند.
-  static Future<String> _findProxy(String route) async {
-    if (route == _rTor) {
-      await ProxyBridge.ensure('tor',
-          portOf: () => TorEngine.socksPort, preferred: 10810);
-      return ProxyBridge.findProxy('tor');
-    }
-    if (route == _rUser) {
-      final raw = _upstreamRaw();
-      if (raw.isEmpty) return '';
-      final isSocks =
-          RegExp(r'^(?:socks4a?|socks5h?)://', caseSensitive: false).hasMatch(raw);
-      var s = raw.replaceFirst(RegExp(r'^[a-z0-9+.-]+://', caseSensitive: false), '');
-      final at = s.lastIndexOf('@');
-      if (at >= 0) s = s.substring(at + 1); // dart:io پروکسیِ دارای رمز نمی‌شناسد
-      s = s.replaceFirst(RegExp(r'[/?#].*$'), '').trim();
-      final i = s.lastIndexOf(':');
-      if (i <= 0) return '';
-      final host = s.substring(0, i);
-      final port = int.tryParse(s.substring(i + 1)) ?? 0;
-      if (port <= 0) return '';
-      if (isSocks) {
-        await ProxyBridge.ensure('user',
-            portOf: () => port,
-            host: host.isEmpty ? '127.0.0.1' : host,
-            preferred: 10811);
-        return ProxyBridge.findProxy('user');
-      }
-      return 'PROXY $s';
-    }
-    return '';
-  }
+  static Future<String> _findProxy(String route) =>
+      NetRoute.findProxy(route, upstreamRaw: NetRoute.upstreamRaw());
 
   /// بالا آوردن Tor (پل‌های WebTunnel) و پین کردن مسیر آن برای درخواست‌های بعدی.
-  /// فقط روی اندروید (libtor.so)؛ بعد از یک شکست ۶۰ ثانیه دوباره تلاش نمی‌شود.
-  static Future<bool> startTorRoute({int bootstrapSec = 110}) async {
-    if (!Platform.isAndroid) return false;
-    if (!(TorEngine.running && TorEngine.socksPort > 0)) {
-      if (DateTime.now().millisecondsSinceEpoch - _torFailAt < 60000) return false;
-      stage.value =
-          'مسیر مستقیم بسته است — در حال بالا آوردن Tor (پل‌های WebTunnel)…';
-      if (!await TorEngine.start(bootstrapSec: bootstrapSec)) {
-        _torFailAt = DateTime.now().millisecondsSinceEpoch;
-        stage.value = '';
-        return false;
-      }
-    }
-    stage.value = 'دریافت از راه Tor…';
-    _torFailAt = 0;
-    _pinned = _rTor;
-    _directDead = true;
-    return true;
-  }
+  static Future<bool> startTorRoute({int bootstrapSec = 110}) =>
+      NetRoute.startTor(bootstrapSec: bootstrapSec);
 
   /// متن خطای موتور Tor (برای نمایش به کاربر وقتی بالا نمی‌آید).
-  static String get torError => TorEngine.lastError;
+  static String get torError => NetRoute.torError;
 
   static Future<Map<String, dynamic>> _req(
     String method,
@@ -277,10 +207,10 @@ class ProtonApi {
     while (true) {
       for (final route in routes) {
         final proxy = await _findProxy(route);
-        if (route == _rTor && proxy.isEmpty) continue;
+        if (route == NetRoute.tor && proxy.isEmpty) continue;
         for (var attempt = 0; attempt < _bases.length; attempt++) {
           // بودجهٔ مسیرهای معمولی ۴۵ ثانیه؛ Tor بودجهٔ جدا (bootstrap) دارد.
-          if (route != _rTor && sw.elapsed > const Duration(seconds: 45)) break;
+          if (route != NetRoute.tor && sw.elapsed > const Duration(seconds: 45)) break;
           final idx = (_baseIdx + attempt) % _bases.length;
           final c = HttpClient()..connectionTimeout = const Duration(seconds: 8);
           if (proxy.isNotEmpty) c.findProxy = (_) => proxy;
@@ -315,7 +245,7 @@ class ProtonApi {
 
             // هر پاسخِ قابل‌خواندن یعنی این مسیر و میزبان باز است؛ نگهش می‌داریم.
             _baseIdx = idx;
-            _pinned = route;
+            NetRoute.pin(route);
             stage.value = '';
 
             // Human verification (captcha): HTTP 422, body Code 9001.
@@ -341,11 +271,11 @@ class ProtonApi {
             connError = const ProtonException(
                 -2, 'پاسخی از Proton نرسید — اتصال یا پراکسی خود را بررسی کنید');
           } on SocketException catch (e) {
-            if (route == _rDirect) _directDead = true;
+            NetRoute.markDead(route);
             connError = ProtonException(-1,
                 'اتصال به Proton برقرار نشد (${e.message}) — دامنه‌های Proton در شبکهٔ شما مسدود است');
           } on HandshakeException {
-            if (route == _rDirect) _directDead = true;
+            NetRoute.markDead(route);
             connError =
                 const ProtonException(-1, 'اتصال امن به Proton برقرار نشد');
           } on HttpException catch (e) {
@@ -362,7 +292,7 @@ class ProtonApi {
       if (!torTried) {
         torTried = true;
         if (await startTorRoute()) {
-          routes = const <String>[_rTor];
+          routes = const <String>[NetRoute.tor];
           continue;
         }
       }

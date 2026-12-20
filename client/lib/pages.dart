@@ -20,6 +20,8 @@ import 'connect_globe.dart';
 import 'dot_map.dart';
 import 'proton/proton_api.dart';
 import 'proton/proton_login_page.dart';
+import 'windscribe/windscribe_api.dart';
+import 'windscribe/windscribe_login_page.dart';
 import 'geo_atlas.dart';
 import 'fx_backdrop.dart';
 import 'light_dance.dart';
@@ -361,9 +363,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     }
   }
 
-  /// ورود بی‌صدا به Proton هنگام باز شدن برنامه (اگر کاربر «ورود خودکار» را
-  /// روشن کرده باشد). اگر مسدود بودن مسیر جلویش را بگیرد بی‌صدا نادیده
-  /// گرفته می‌شود و ورود دستی از صفحهٔ موتورها انجام می‌شود.
+  /// ورود بی‌صدا به Proton و Windscribe هنگام باز شدن برنامه (اگر کاربر
+  /// «ورود خودکار» را روشن کرده باشد). اگر مسدود بودن مسیر جلویش را بگیرد
+  /// بی‌صدا نادیده گرفته می‌شود و ورود دستی از صفحهٔ موتورها انجام می‌شود.
   Future<void> _protonAutoLogin() async {
     try {
       final n = await ProtonApi.autoLogin();
@@ -372,6 +374,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       }
     } catch (_) {
       // بی‌صدا رد می‌شود؛ خطای ورود دستی در صفحهٔ خودش نمایش داده می‌شود
+    }
+    try {
+      final n = await WindscribeApi.autoLogin();
+      if (n != null && mounted) {
+        snack(context, 'ورود خودکار به Windscribe — $n کانفیگ اضافه شد');
+      }
+    } catch (_) {
+      // بی‌صدا رد می‌شود
     }
   }
 
@@ -2404,6 +2414,43 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
+  // ------------------------------------------------- Windscribe (اکانت)
+  bool _busyWs = false;
+
+  Future<void> _goWsLogin() async {
+    final n = await Navigator.push<dynamic>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => WindscribeLoginPage(
+          onOpenProxy: () async {
+            await Navigator.push<void>(context,
+                MaterialPageRoute(builder: (_) => const AdvancedPage()));
+          },
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    if (n is int) snack(context, '$n کانفیگ Windscribe اضافه شد');
+  }
+
+  Future<void> _fetchWs() async {
+    setState(() => _busyWs = true);
+    try {
+      final n = await WindscribeApi.fetchConfigs();
+      if (mounted) snack(context, '$n کانفیگ Windscribe دریافت شد');
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    } finally {
+      if (mounted) setState(() => _busyWs = false);
+    }
+  }
+
+  Future<void> _wsLogout() async {
+    await WindscribeApi.logout();
+    if (mounted) setState(() {});
+  }
+
   Future<void> _askTorCount() async {
     final p = P.of(context);
     const opts = [6, 10, 15, 20];
@@ -2637,6 +2684,98 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
                   ]),
                   const SizedBox(height: 8),
                   Text('ورود شده: ${ProtonApi.username}', style: const TextStyle(color: Color(0xFFC4B5FD), fontSize: 12)),
+                ],
+              ]),
+            ),
+            // ---------- Windscribe (اکانت + کانفیگ WireGuard) ----------
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: p.card,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFF22C55E).withOpacity(0.45)),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF16A34A)),
+                    child: const Icon(Icons.wifi_tethering, color: Colors.white, size: 22),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Windscribe (با اکانت خودت)', style: TextStyle(color: p.text, fontSize: 15.5, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 2),
+                      Text('ثبت‌نام رایگان، وارد شو؛ کانفیگ‌های WireGuardِ سرورهای رایگان خودکار ساخته و اضافه می‌شوند.',
+                          style: TextStyle(color: p.sub, fontSize: 11.5, height: 1.5)),
+                    ]),
+                  ),
+                ]),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    const Text('تعداد کانفیگ:',
+                        style: TextStyle(color: Color(0xFF86EFAC), fontSize: 12, fontWeight: FontWeight.w700)),
+                    for (final n in WindscribeApi.configCounts)
+                      ChoiceChip(
+                        label: Text('$n', style: const TextStyle(fontSize: 12)),
+                        selected: WindscribeApi.configCount == n,
+                        onSelected: (_) async {
+                          await WindscribeApi.setConfigCount(n);
+                          if (mounted) setState(() {});
+                          if (!mounted) return;
+                          if (!WindscribeApi.loggedIn) {
+                            snack(context,
+                                'تعداد کانفیگ روی $n تنظیم شد — بعد از ورود اعمال می‌شود');
+                          } else {
+                            snack(context, 'دریافت $n کانفیگ Windscribe…');
+                            await _fetchWs();
+                          }
+                        },
+                        selectedColor: const Color(0xFF16A34A),
+                        backgroundColor: const Color(0xFF141A28),
+                        labelStyle: const TextStyle(color: Colors.white),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (!WindscribeApi.loggedIn)
+                  Row(children: [
+                    Expanded(child: SizedBox(height: 46, child: FilledButton(
+                      onPressed: () => startWindscribeSignUp(context),
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                      child: const Text('ثبت‌نام رایگان', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                    ))),
+                    const SizedBox(width: 8),
+                    Expanded(child: SizedBox(height: 46, child: OutlinedButton(
+                      onPressed: _goWsLogin,
+                      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF86EFAC), side: const BorderSide(color: Color(0xFF22C55E)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                      child: const Text('ورود با اکانت', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                    ))),
+                  ])
+                else ...[
+                  Row(children: [
+                    Expanded(child: SizedBox(height: 46, child: FilledButton(
+                      onPressed: _busyWs ? null : _fetchWs,
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                      child: _busyWs
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : const Text('دریافت کانفیگ‌ها', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                    ))),
+                    const SizedBox(width: 8),
+                    Expanded(child: SizedBox(height: 46, child: OutlinedButton(
+                      onPressed: _wsLogout,
+                      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFF87171), side: const BorderSide(color: Color(0xFF7F1D1D)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                      child: const Text('خروج از حساب', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                    ))),
+                  ]),
+                  const SizedBox(height: 8),
+                  Text('ورود شده: ${WindscribeApi.session?.username ?? ''}', style: const TextStyle(color: Color(0xFF86EFAC), fontSize: 12)),
                 ],
               ]),
             ),
