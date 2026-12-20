@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'splash.dart';
+import 'auto_config_sync.dart';
 import 'cloud_backup.dart';
 import 'store.dart';
 import 'sim_env.dart';
@@ -15,6 +16,10 @@ Future<void> main() async {
   // ساخت خودکار چند کانفیگ Tor (پیش‌فرض ۶ گروه) و حذف کانفیگ تکی قدیمی —
   // فقط یک‌بار اجرا می‌شود (کلید tor_seeded) و فقط روی اندروید.
   unawaited(TorBridges.ensureConfigs());
+  // همگامی خودکار لیست سرورها از ورکر کلودفلر: بدون دخالت کاربر، موقع باز
+  // شدن اپ و هر ۵ دقیقه لیست تازه میشود (و اگر خالی باشد، از لیست محلی
+  // ذخیرهشده با همان توکن دوباره منتشر میشود).
+  AutoConfigSync.start();
   CloudBackup.hook();
   runApp(const App());
 }
