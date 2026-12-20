@@ -234,8 +234,26 @@ Map<String, dynamic>? buildSingboxConfig(SingboxLink l, {int httpPort = 10809, i
       {'type': 'mixed', 'tag': 'mixed-in', 'listen': '127.0.0.1', 'listen_port': httpPort},
       if (socksPort != httpPort) {'type': 'socks', 'tag': 'socks-in', 'listen': '127.0.0.1', 'listen_port': socksPort},
     ],
+    // اندروید resolv.conf ندارد؛ بدون این بلوک sing-box به [::1]:53 می‌زند و
+    // (connection refused) همهٔ پینگ‌ها و اتصال‌ها Timeout می‌شوند — با لاگ
+    // دستگاه: «dns: lookup failed for cp.cloudflare.com … [::1]:53».
+    // فرمت اجباری sing-box ≥۱.۱۲ (رشتهٔ ساده حذف شده) و `detour` لازم است
+    // تا کوئری از داخل خودِ تونل رد شود (همان حالت «safe» مسیر Xray).
+    if (android)
+      'dns': {
+        'servers': [
+          {'type': 'udp', 'tag': 'dns-tunnel', 'server': '1.1.1.1', 'detour': 'proxy'},
+          {'type': 'udp', 'tag': 'dns-direct', 'server': '1.1.1.1'},
+          {'type': 'udp', 'tag': 'dns-direct2', 'server': '8.8.8.8'},
+        ],
+        'final': 'dns-tunnel',
+      },
     if (!l.endpoint) 'outbounds': [body, {'type': 'direct', 'tag': 'direct'}] else 'outbounds': [{'type': 'direct', 'tag': 'direct'}],
     if (l.endpoint) 'endpoints': [body],
-    'route': {'final': 'proxy', if (!android) 'auto_detect_interface': true},
+    'route': {
+      'final': 'proxy',
+      if (android) 'default_domain_resolver': 'dns-direct',
+      if (!android) 'auto_detect_interface': true,
+    },
   };
 }

@@ -128,6 +128,12 @@ class TorEngine {
       final rcFile = File('${base.path}/torrc');
       await rcFile.writeAsString(rc.toString());
 
+      // DataDirectory ثابت است؛ اگر پروسهٔ Torِ باقی‌مانده از اجرای قبل
+      // (کرش/بستن اپ، یا stopِ ناتمام) هنوز زنده باشد، تور جدید ۵ ثانیه
+      // صبر می‌کند و با «another Tor process is running with the same data
+      // directory» می‌میرد — دقیقاً همان خطایی که در لاگ دستگاه دیده شد.
+      await _killLeftovers(<String>[tor, pt]);
+
       final p = await Process.start(tor, ['-f', rcFile.path],
           workingDirectory: base.path, environment: {'HOME': base.path, 'TMPDIR': base.path});
       _proc = p;
@@ -191,6 +197,34 @@ class TorEngine {
       try {
         p.kill(ProcessSignal.sigkill);
       } catch (_) {}
+    }
+  }
+
+  /// کشتن پروسه‌های باقی‌ماندهٔ Tor/PT همین برنامه.
+  ///
+  /// فقط وقتی صدا زده می‌شود که پروسهٔ خودِ ما اصلاً بالا نیست (`_proc ==
+  /// null`)؛ هر پروسه‌ای که مسیر باینری‌های خودمان را در cmdline داشته باشد
+  /// یتیم شده و باید برود، وگرنه DataDirectory قفل می‌ماند. از روی cmdline
+  /// در /proc تشخیص داده می‌شود (همهٔ UID خودِ برنامه خوانا هستند).
+  static Future<void> _killLeftovers(List<String> binaries) async {
+    try {
+      final entries = Directory('/proc').listSync(followLinks: false);
+      for (final e in entries) {
+        final name = e.path.split('/').last;
+        if (name == 'self' || int.tryParse(name) == null) continue;
+        String cmd;
+        try {
+          cmd = await File('${e.path}/cmdline').readAsString();
+        } catch (_) {
+          continue; // پروسهٔ دیگری در /proc خوانا نیست
+        }
+        if (!binaries.any((b) => b.isNotEmpty && cmd.contains(b))) continue;
+        try {
+          Process.killPid(int.parse(name), ProcessSignal.sigkill);
+        } catch (_) {}
+      }
+    } catch (_) {
+      // /proc در بعضی دستگاه‌ها محدود است؛ در این حالت همان رفتار قبلی
     }
   }
 

@@ -29,6 +29,7 @@ import 'privpn_logo.dart';
 import 'sfx.dart';
 import 'store.dart';
 import 'tor_bridges.dart';
+import 'tor_engine.dart';
 import 'traffic_card.dart';
 import 'update_page.dart';
 import 'vpn_service.dart';
@@ -3375,6 +3376,15 @@ class _AdvancedPageState extends State<AdvancedPage> {
       'upstream: ${Store.upstreamProxyEnabled}  lite: ${Store.lite.value}',
       'syncError: ${Api.lastSyncError}',
       'libsingbox: ${VpnService.I.coreDiag}',
+      // Tor: وضعیت پروسه + tail لاگ خودِ Tor تا علتِ خروج (مثلاً قفل
+      // DataDirectory یا خطای Bridge) در گزارش تشخیصی دیده شود.
+      'tor: running=${TorEngine.running} port=${TorEngine.socksPort} err=${TorEngine.lastError}',
+      'torLog: ${(() {
+        final tl = TorEngine.log;
+        return (tl.length > 8 ? tl.sublist(tl.length - 8) : tl)
+            .join(' | ')
+            .replaceAll('\n', ' ');
+      })()}',
       'connLog: ${(al.length > 10 ? al.sublist(al.length - 10) : al).join(' | ').replaceAll('\n', ' ')}',
     ].join('\n');
     await Clipboard.setData(ClipboardData(text: txt));
