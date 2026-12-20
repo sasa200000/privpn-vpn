@@ -253,7 +253,7 @@ jobs:
           export KEY_PASSWORD="$KS_PASS"
           export KEY_ALIAS="$KS_ALIAS"
           BN="${{ github.run_number }}"
-          DEFS="--dart-define=SB_URL=$SB_URL --dart-define=SB_KEY=$SB_KEY --dart-define=TUNNEL_DOMAIN=${TUNNEL_DOMAIN:-} --dart-define=TUNNEL_PUBKEY=${TUNNEL_PUBKEY:-} --dart-define=UPDATE_REPO=sasa200000/privpn-updates"
+          DEFS="--dart-define=APP_VERSION=1.0.$BN --dart-define=SB_URL=$SB_URL --dart-define=SB_KEY=$SB_KEY --dart-define=TUNNEL_DOMAIN=${TUNNEL_DOMAIN:-} --dart-define=TUNNEL_PUBKEY=${TUNNEL_PUBKEY:-} --dart-define=UPDATE_REPO=sasa200000/privpn-updates"
           stopg() { pkill -f 'GradleDaemon|KotlinCompileDaemon' || true; sleep 2; free -h || true; }
           pip install pillow --quiet || pip install --break-system-packages pillow --quiet
           bash tools/scaffold.sh client android
