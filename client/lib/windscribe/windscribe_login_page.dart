@@ -75,6 +75,11 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
   }
 
   Future<void> _submit() async {
+    if (WindscribeApi.rateLimited) {
+      setState(() => _error =
+          'Windscribe محدودیت زد؛ صبر کن تا کولداون تمام شود و دوباره بزن');
+      return;
+    }
     if (_user.text.trim().isEmpty || _pass.text.isEmpty) {
       setState(() => _error = 'ایمیل و رمز عبور را وارد کنید');
       return;

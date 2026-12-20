@@ -185,10 +185,31 @@ class WindscribeApi {
     await Store.setStr(_kAutoPass, '');
   }
 
-  /// ورود بی‌صدا هنگام باز شدن برنامه؛ تعداد کانفیگ‌های ساخته‌شده را
-  /// برمی‌گرداند و null یعنی کاری انجام نشد.
+  static const _kRateUntil = 'ws_rate_until';
+
+  /// ورود بیصدا هنگام باز شدن اپ. بعد از 707 «Rate limited» سرور Windscribe
+  /// چند دقیقه هر تلاشی (حتی با توکن درست) را دوباره 707 میزند و شکستِ
+  /// تلاشهای بعدی، کولداون را طولانیتر میکند. بنابراین قبل از هر ورود
+  /// خودکار/دستی چک میکنیم که زمان کولداون تمام شده باشد.
+  static bool get rateLimited =>
+      Store.getInt(_kRateUntil, 0) > DateTime.now().millisecondsSinceEpoch;
+
+  static Future<void> _noteRateLimit() async {
+    await Store.setInt(
+        _kRateUntil, DateTime.now().millisecondsSinceEpoch + 5 * 60 * 1000);
+  }
+
+  static String _rateWait() {
+    final left = (Store.getInt(_kRateUntil, 0) -
+            DateTime.now().millisecondsSinceEpoch) ~/
+        60000;
+    return left > 0 ? '$left دقیقه' : 'چند دقیقه';
+  }
+
+  /// ورود بیصدا هنگام باز شدن برنامه؛ تعداد کانفیگهای ساختهشده را
+  /// برمیگرداند و null یعنی کاری انجام نشد.
   static Future<int?> autoLogin() async {
-    if (!autoLoginOn || !hasSavedLogin) return null;
+    if (!autoLoginOn || !hasSavedLogin || rateLimited) return null;
     if (session != null) return null;
     try {
       await login(savedUser, Store.getStr(_kAutoPass));
@@ -429,7 +450,16 @@ class WindscribeApi {
         await _saveSession(s);
         return s;
       } on WindscribeException catch (e) {
-        // حسابِ دارای ۲ مرحله‌ای: پیام سرور را تشخیص بده و صفحهٔ کد را باز کن
+        // 707: سرور محدودیت زد؛ کولداون ۵ دقیقه میگیریم تا تلاشهای بعدی
+        // دوباره همان خطا نخورند و اپ به جای پیام درست، گیج نشود.
+        if (e.code == 707) {
+          await _noteRateLimit();
+          throw WindscribeException(
+              707,
+              'Windscribe محدودیت تعداد ورود زد؛ صبر کن '
+              '${_rateWait()} و دوباره تلاش کن. (هر تلاش اضافه، محدودیت را طولانیتر میکند)');
+        }
+        // حسابِ دارای ۲ مرحلهای: پیام سرور را تشخیص بده و صفحهٔ کد را باز کن
         final m = e.message.toLowerCase();
         if (m.contains('2fa') ||
             m.contains('two-factor') ||
