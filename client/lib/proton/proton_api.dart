@@ -4,8 +4,11 @@ import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 
+import '../proxy_bridge.dart';
 import '../store.dart';
+import '../tor_engine.dart';
 import 'proton_srp.dart';
 
 /// Proton VPN API client — login (SRP-6a), session refresh, certificate
@@ -21,8 +24,29 @@ class ProtonApi {
     'https://vpn-api.proton.me',
     'https://api.protonvpn.ch',
     'https://account.protonvpn.com/api',
+    'https://account.proton.me/api',
+    'https://api.proton.me',
   ];
   static int _baseIdx = 0;
+
+  // ------------------------------------------------------------ مسیر (route)
+  // در شبکه‌های فیلترشده (ایران) دامنه‌های Proton بسته‌اند. چون خودِ اپ از
+  // تونل VPN مستثناست (`addDisallowedApplication` در پلاگین v2ray)، «وصل شدن
+  // به VPN» هم کمکی نمی‌کند؛ درخواست باید صریحاً از یک مسیرِ باز رد شود:
+  //  ۱) مسیری که آخرین بار جواب داده (سریع‌ترین)
+  //  ۲) مستقیم، اگر هنوز امتحان نشده باشد
+  //  ۳) پروکسی بالادستی کاربر (HTTP یا SOCKS5 از راه پل محلی)
+  //  ۴) موتور Tor با پل‌های WebTunnel (خودکار بالا می‌آید)
+  static const String _rDirect = '';
+  static const String _rUser = 'user';
+  static const String _rTor = 'tor';
+  static String? _pinned; // مسیرِ کارکردهٔ آخر؛ null یعنی هنوز معلوم نیست
+  static bool _directDead = false; // مستقیم جواب نداد → دوباره امتحان نشود
+  static int _torFailAt = 0; // شکستِ آخرین بالا آوردن Tor (cooldown)
+
+  /// مرحلهٔ کاری که درخواست‌ها دارند انجام می‌دهند؛ صفحهٔ ورود نمایشش می‌دهد.
+  static final ValueNotifier<String> stage = ValueNotifier<String>('');
+
   // Impersonates the official Linux client. Version-gated: stale values get
   // HTTP 422 Code 5003. Follows python-proton-vpn-api-core stable (7.0.0).
   static const _appVersion = 'linux-vpn@7.0.0';
@@ -67,6 +91,66 @@ class ProtonApi {
     await Store.setStr(_kSession, '');
     await Store.setStr(_kKey, '');
     await Store.setStr(_kCertAt, '');
+    await forgetLogin();
+  }
+
+  // ---------------------------------------------------------- ورود خودکار
+  // بعد از ثبت‌نام در سایت Proton لازم نباشد هر بار دوباره رمز زد: اطلاعات
+  // ورود فقط روی همین دستگاه ذخیره می‌شود و برنامه خودش وارد می‌شود.
+  static const _kAutoUser = 'proton_auto_user';
+  static const _kAutoPass = 'proton_auto_pass';
+  static const _kAutoOn = 'proton_auto_on';
+
+  /// ورود خودکار روشن باشد؟ (پیش‌فرض روشن؛ کاربر می‌تواند خاموش کند)
+  static bool get autoLoginOn => Store.getBool(_kAutoOn, true);
+  static Future<void> setAutoLoginOn(bool v) => Store.setBool(_kAutoOn, v);
+
+  static String get savedUser => Store.getStr(_kAutoUser).trim();
+  static bool get hasSavedLogin =>
+      savedUser.isNotEmpty && Store.getStr(_kAutoPass).isNotEmpty;
+
+  static Future<void> saveLogin(String user, String pass) async {
+    await Store.setStr(_kAutoUser, user.trim());
+    await Store.setStr(_kAutoPass, pass);
+    await Store.setBool(_kAutoOn, true);
+  }
+
+  static Future<void> forgetLogin() async {
+    await Store.setStr(_kAutoUser, '');
+    await Store.setStr(_kAutoPass, '');
+  }
+
+  /// ورود بی‌صدا (هنگام باز شدن برنامه). تعداد کانفیگ‌های ساخته‌شده را
+  /// برمی‌گرداند؛ null یعنی کاری انجام نشد (غیرفعال، اطلاعات ناقص، نشست سالم
+  /// یا حسابی که کد دوم می‌خواهد — آن را باید دستی وارد کرد).
+  static Future<int?> autoLogin() async {
+    if (!autoLoginOn || !hasSavedLogin) return null;
+    if (session != null) {
+      // نشستِ سالم فقط نیاز به تازه‌سازی دارد؛ اگر تازه‌سازی شکست خورد
+      // (مثلاً نشست باطل شده) از همان اطلاعات ذخیره‌شده دوباره وارد می‌شویم.
+      final s = session!;
+      final stale =
+          DateTime.now().millisecondsSinceEpoch > s.expiresAt - 7 * 24 * 3600 * 1000;
+      if (!stale) return null;
+      try {
+        await _validSession();
+        return null;
+      } catch (_) {
+        // ادامه: ورود کامل با اطلاعات ذخیره‌شده
+      }
+    }
+    try {
+      await login(savedUser, Store.getStr(_kAutoPass));
+    } on ProtonNeed2fa {
+      return null;
+    } catch (_) {
+      return null;
+    }
+    try {
+      return await fetchConfigs();
+    } catch (_) {
+      return null;
+    }
   }
 
   static Future<void> _saveSession(ProtonSession s) async {
@@ -103,6 +187,81 @@ class ProtonApi {
 
   // ---------------------------------------------------------------- http
 
+  // ---------------------------------------------------------------- مسیرها
+
+  /// ترتیب مسیرهایی که برای هر درخواست باید امتحان شوند.
+  static List<String> _routeOrder() {
+    final out = <String>[];
+    final p = _pinned;
+    if (p != null) out.add(p);
+    if (!_directDead && !out.contains(_rDirect)) out.add(_rDirect);
+    if (_upstreamRaw().isNotEmpty && !out.contains(_rUser)) out.add(_rUser);
+    return out;
+  }
+
+  static String _upstreamRaw() =>
+      Store.upstreamProxyEnabled ? Store.upstreamProxy.trim() : '';
+
+  /// رشتهٔ مناسب برای `HttpClient.findProxy` هر مسیر. dart:io فقط
+  /// `PROXY host:port` را می‌فهمد (کلمهٔ `SOCKS5 ...` خطای Invalid proxy
+  /// می‌دهد)؛ پورت Tor و پروکسی SOCKS5 کاربر پس از پلِ محلی به همین شکل
+  /// درمی‌آیند.
+  static Future<String> _findProxy(String route) async {
+    if (route == _rTor) {
+      await ProxyBridge.ensure('tor',
+          portOf: () => TorEngine.socksPort, preferred: 10810);
+      return ProxyBridge.findProxy('tor');
+    }
+    if (route == _rUser) {
+      final raw = _upstreamRaw();
+      if (raw.isEmpty) return '';
+      final isSocks =
+          RegExp(r'^(?:socks4a?|socks5h?)://', caseSensitive: false).hasMatch(raw);
+      var s = raw.replaceFirst(RegExp(r'^[a-z0-9+.-]+://', caseSensitive: false), '');
+      final at = s.lastIndexOf('@');
+      if (at >= 0) s = s.substring(at + 1); // dart:io پروکسیِ دارای رمز نمی‌شناسد
+      s = s.replaceFirst(RegExp(r'[/?#].*$'), '').trim();
+      final i = s.lastIndexOf(':');
+      if (i <= 0) return '';
+      final host = s.substring(0, i);
+      final port = int.tryParse(s.substring(i + 1)) ?? 0;
+      if (port <= 0) return '';
+      if (isSocks) {
+        await ProxyBridge.ensure('user',
+            portOf: () => port,
+            host: host.isEmpty ? '127.0.0.1' : host,
+            preferred: 10811);
+        return ProxyBridge.findProxy('user');
+      }
+      return 'PROXY $s';
+    }
+    return '';
+  }
+
+  /// بالا آوردن Tor (پل‌های WebTunnel) و پین کردن مسیر آن برای درخواست‌های بعدی.
+  /// فقط روی اندروید (libtor.so)؛ بعد از یک شکست ۶۰ ثانیه دوباره تلاش نمی‌شود.
+  static Future<bool> startTorRoute({int bootstrapSec = 110}) async {
+    if (!Platform.isAndroid) return false;
+    if (!(TorEngine.running && TorEngine.socksPort > 0)) {
+      if (DateTime.now().millisecondsSinceEpoch - _torFailAt < 60000) return false;
+      stage.value =
+          'مسیر مستقیم بسته است — در حال بالا آوردن Tor (پل‌های WebTunnel)…';
+      if (!await TorEngine.start(bootstrapSec: bootstrapSec)) {
+        _torFailAt = DateTime.now().millisecondsSinceEpoch;
+        stage.value = '';
+        return false;
+      }
+    }
+    stage.value = 'دریافت از راه Tor…';
+    _torFailAt = 0;
+    _pinned = _rTor;
+    _directDead = true;
+    return true;
+  }
+
+  /// متن خطای موتور Tor (برای نمایش به کاربر وقتی بالا نمی‌آید).
+  static String get torError => TorEngine.lastError;
+
   static Future<Map<String, dynamic>> _req(
     String method,
     String path, {
@@ -110,80 +269,107 @@ class ProtonApi {
     ProtonSession? s,
     String? hvToken,
   }) async {
-    final proxy = Store.upstreamProxyEnabled && Store.upstreamProxy.isNotEmpty
-        ? Store.upstreamProxy
-        : null;
-
-    // Try each gateway host: the first that answers (even with an API error)
-    // is reachable, so we stick to it. Only connection-level failures advance
-    // to the next host. This survives a blocked vpn-api.proton.me.
+    final sw = Stopwatch()..start();
     ProtonException? connError;
-    for (var attempt = 0; attempt < _bases.length; attempt++) {
-      final idx = (_baseIdx + attempt) % _bases.length;
-      final c = HttpClient()..connectionTimeout = const Duration(seconds: 20);
-      // Proton's domains are blocked on many networks (notably inside Iran).
-      // Route through the app's upstream proxy when the user has one configured.
-      if (proxy != null) c.findProxy = (_) => 'PROXY $proxy';
-      try {
-        final rq = await c.openUrl(method, Uri.parse('${_bases[idx]}$path'));
-        rq.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-        rq.headers.set('x-pm-appversion', _appVersion);
-        rq.headers.set('x-pm-apiversion', '4');
-        rq.headers.set(HttpHeaders.userAgentHeader, _userAgent);
-        if (s != null) {
-          rq.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${s.accessToken}');
-          rq.headers.set('x-pm-uid', s.uid);
-        }
-        if (hvToken != null) {
-          rq.headers.set('x-pm-human-verification-token', hvToken);
-          rq.headers.set('x-pm-human-verification-token-type', 'captcha');
-        }
-        if (body != null) rq.add(utf8.encode(jsonEncode(body)));
-        final resp = await rq.close().timeout(const Duration(seconds: 45));
-        final text = await resp.transform(utf8.decoder).join();
+    var routes = _routeOrder();
+    var torTried = false;
 
-        Map<String, dynamic> j;
-        try {
-          j = jsonDecode(text) as Map<String, dynamic>;
-        } catch (_) {
-          throw ProtonException(resp.statusCode, 'پاسخ نامعتبر از سرور Proton');
-        }
-        final code = (j['Code'] as num?)?.toInt() ?? resp.statusCode;
+    while (true) {
+      for (final route in routes) {
+        final proxy = await _findProxy(route);
+        if (route == _rTor && proxy.isEmpty) continue;
+        for (var attempt = 0; attempt < _bases.length; attempt++) {
+          // بودجهٔ مسیرهای معمولی ۴۵ ثانیه؛ Tor بودجهٔ جدا (bootstrap) دارد.
+          if (route != _rTor && sw.elapsed > const Duration(seconds: 45)) break;
+          final idx = (_baseIdx + attempt) % _bases.length;
+          final c = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+          if (proxy.isNotEmpty) c.findProxy = (_) => proxy;
+          try {
+            final rq =
+                await c.openUrl(method, Uri.parse('${_bases[idx]}$path'));
+            rq.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+            rq.headers.set('x-pm-appversion', _appVersion);
+            rq.headers.set('x-pm-apiversion', '4');
+            rq.headers.set(HttpHeaders.userAgentHeader, _userAgent);
+            if (s != null) {
+              rq.headers.set(
+                  HttpHeaders.authorizationHeader, 'Bearer ${s.accessToken}');
+              rq.headers.set('x-pm-uid', s.uid);
+            }
+            if (hvToken != null) {
+              rq.headers.set('x-pm-human-verification-token', hvToken);
+              rq.headers.set('x-pm-human-verification-token-type', 'captcha');
+            }
+            if (body != null) rq.add(utf8.encode(jsonEncode(body)));
+            final resp = await rq.close().timeout(const Duration(seconds: 45));
+            final text = await resp.transform(utf8.decoder).join();
 
-        // Any parsed response means this host is reachable — remember it.
-        _baseIdx = idx;
+            Map<String, dynamic> j;
+            try {
+              j = jsonDecode(text) as Map<String, dynamic>;
+            } catch (_) {
+              throw ProtonException(
+                  resp.statusCode, 'پاسخ نامعتبر از سرور Proton');
+            }
+            final code = (j['Code'] as num?)?.toInt() ?? resp.statusCode;
 
-        // Human verification (captcha): HTTP 422, body Code 9001.
-        if (code == 9001) {
-          final d = j['Details'];
-          final details = d is Map<String, dynamic> ? d : const <String, dynamic>{};
-          final token = details['HumanVerificationToken'] as String?;
-          final url = details['WebUrl'] as String? ??
-              (token != null
-                  ? 'https://verify.proton.me/?methods=captcha&token=$token'
-                  : null);
-          throw ProtonException(9001, _msg(9001, null),
-              verifyUrl: url, verifyToken: token);
+            // هر پاسخِ قابل‌خواندن یعنی این مسیر و میزبان باز است؛ نگهش می‌داریم.
+            _baseIdx = idx;
+            _pinned = route;
+            stage.value = '';
+
+            // Human verification (captcha): HTTP 422, body Code 9001.
+            if (code == 9001) {
+              final d = j['Details'];
+              final details =
+                  d is Map<String, dynamic> ? d : const <String, dynamic>{};
+              final token = details['HumanVerificationToken'] as String?;
+              final url = details['WebUrl'] as String? ??
+                  (token != null
+                      ? 'https://verify.proton.me/?methods=captcha&token=$token'
+                      : null);
+              throw ProtonException(9001, _msg(9001, null),
+                  verifyUrl: url, verifyToken: token);
+            }
+            if (code != 1000 && code != 1001) {
+              throw ProtonException(code, _msg(code, j['Error'] as String?));
+            }
+            return j;
+          } on ProtonException {
+            rethrow;
+          } on TimeoutException {
+            connError = const ProtonException(
+                -2, 'پاسخی از Proton نرسید — اتصال یا پراکسی خود را بررسی کنید');
+          } on SocketException catch (e) {
+            if (route == _rDirect) _directDead = true;
+            connError = ProtonException(-1,
+                'اتصال به Proton برقرار نشد (${e.message}) — دامنه‌های Proton در شبکهٔ شما مسدود است');
+          } on HandshakeException {
+            if (route == _rDirect) _directDead = true;
+            connError =
+                const ProtonException(-1, 'اتصال امن به Proton برقرار نشد');
+          } on HttpException catch (e) {
+            // پاسخ ناقص یا خطای پروکسی محلی (مثلاً 502 پل) → مسیر بعدی
+            connError = ProtonException(
+                -1, 'اتصال به Proton برقرار نشد (${e.message})');
+          } finally {
+            c.close(force: true);
+          }
         }
-        if (code != 1000 && code != 1001) {
-          throw ProtonException(code, _msg(code, j['Error'] as String?));
-        }
-        return j;
-      } on ProtonException {
-        rethrow;
-      } on TimeoutException {
-        connError = const ProtonException(-2, 'پاسخی از Proton نرسید — اتصال یا پراکسی خود را بررسی کنید');
-      } on SocketException catch (e) {
-        connError = ProtonException(-1,
-            'اتصال به Proton برقرار نشد (${e.message ?? 'network'}) — دامنه Proton در شبکهٔ شما مسدود است؛ از پراکسی یا سرور دیگری استفاده کنید');
-      } on HandshakeException {
-        connError = const ProtonException(-1, 'اتصال امن به Proton برقرار نشد');
-      } finally {
-        c.close(force: true);
       }
+
+      // همهٔ مسیرهای موجود جواب ندادند → Tor (ضد فیلتر) را خودکار امتحان کن.
+      if (!torTried) {
+        torTried = true;
+        if (await startTorRoute()) {
+          routes = const <String>[_rTor];
+          continue;
+        }
+      }
+      stage.value = '';
+      throw connError ??
+          const ProtonException(-1, 'اتصال به Proton برقرار نشد');
     }
-    throw connError ??
-        const ProtonException(-1, 'اتصال به Proton برقرار نشد');
   }
 
   // ---------------------------------------------------------------- login

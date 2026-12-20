@@ -53,6 +53,18 @@ class TorBridges {
     TorGroup('webtunnel6', 'Tor · WebTunnel 6'),
     TorGroup('webtunnel7', 'Tor · WebTunnel 7'),
     TorGroup('webtunnel8', 'Tor · WebTunnel 8'),
+    TorGroup('webtunnel9', 'Tor · WebTunnel 9'),
+    TorGroup('webtunnel10', 'Tor · WebTunnel 10'),
+    TorGroup('webtunnel11', 'Tor · WebTunnel 11'),
+    TorGroup('webtunnel12', 'Tor · WebTunnel 12'),
+    TorGroup('webtunnel13', 'Tor · WebTunnel 13'),
+    TorGroup('webtunnel14', 'Tor · WebTunnel 14'),
+    TorGroup('webtunnel15', 'Tor · WebTunnel 15'),
+    TorGroup('webtunnel16', 'Tor · WebTunnel 16'),
+    TorGroup('webtunnel17', 'Tor · WebTunnel 17'),
+    TorGroup('webtunnel18', 'Tor · WebTunnel 18'),
+    TorGroup('webtunnel19', 'Tor · WebTunnel 19'),
+    TorGroup('webtunnel20', 'Tor · WebTunnel 20'),
   ];
 
   /// تعداد کانفیگ‌های Tor که باید ساخته شود (پیش‌فرض ۶).

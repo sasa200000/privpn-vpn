@@ -339,6 +339,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Future<void> _boot() async {
     await VpnService.I.init();
     unawaited(GeoAtlas.preload());
+    // ورود خودکار به Proton (اگر بعد از ثبت‌نام ذخیره شده باشد) — بی‌صدا
+    unawaited(_protonAutoLogin());
     if (Store.getBool('autoConnect', false)) {
       try {
         await Api.sync().timeout(const Duration(seconds: 8));
@@ -356,6 +358,20 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         _logConnOk('خانه / اتصال خودکار هنگام باز شدن برنامه');
         if (Store.getBool('notif', true)) showConnPopup(context);
       }
+    }
+  }
+
+  /// ورود بی‌صدا به Proton هنگام باز شدن برنامه (اگر کاربر «ورود خودکار» را
+  /// روشن کرده باشد). اگر مسدود بودن مسیر جلویش را بگیرد بی‌صدا نادیده
+  /// گرفته می‌شود و ورود دستی از صفحهٔ موتورها انجام می‌شود.
+  Future<void> _protonAutoLogin() async {
+    try {
+      final n = await ProtonApi.autoLogin();
+      if (n != null && mounted) {
+        snack(context, 'ورود خودکار به Proton — $n کانفیگ اضافه شد');
+      }
+    } catch (_) {
+      // بی‌صدا رد می‌شود؛ خطای ورود دستی در صفحهٔ خودش نمایش داده می‌شود
     }
   }
 
@@ -2295,8 +2311,32 @@ class EnginesPage extends StatefulWidget {
   State<EnginesPage> createState() => _EnginesPageState();
 }
 
-class _EnginesPageState extends State<EnginesPage> {
-  /// چند کانفیگ Tor: هر گروه پلهای متفاوتی دارد و مسیر جداگانه ای میزند.
+class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
+  /// بعد از باز شدن صفحهٔ ثبت‌نام Proton در مرورگر، با برگشتن به اپ
+  /// صفحهٔ ورود خودکار باز شود (ثبت‌نام کردی ← ورود بدون قدم دستی).
+  bool _afterSignup = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _afterSignup && mounted) {
+      _afterSignup = false;
+      _goProtonLogin();
+    }
+  }
+
+  /// چند کانفیگ Tor: هر گروه پل‌های جداگانه ای می‌زند.
   /// فهرست گروه‌ها و تعداد در `TorBridges.groups` / `TorBridges.groupCount()` است
   /// (پیشفرض ۶ گروه؛ ساخت خودکار هم بعد از نصب/به‌روزرسانی انجام می‌شود).
   Future<void> _addTor({bool refresh = false}) async {
@@ -2331,7 +2371,17 @@ class _EnginesPageState extends State<EnginesPage> {
 
   Future<void> _goProtonLogin() async {
     final n = await Navigator.push<dynamic>(
-        context, MaterialPageRoute(builder: (_) => const ProtonLoginPage()));
+      context,
+      MaterialPageRoute(
+        builder: (_) => ProtonLoginPage(
+          // دکمهٔ «پروکسی» داخل صفحهٔ ورود، مستقیم صفحهٔ پروکسی را باز می‌کند
+          onOpenProxy: () async {
+            await Navigator.push<void>(context,
+                MaterialPageRoute(builder: (_) => const AdvancedPage()));
+          },
+        ),
+      ),
+    );
     if (!mounted) return;
     setState(() {});
     if (n is int) snack(context, '$n کانفیگ Proton اضافه شد');
@@ -2356,8 +2406,9 @@ class _EnginesPageState extends State<EnginesPage> {
 
   Future<void> _askTorCount() async {
     final p = P.of(context);
+    const opts = [6, 10, 15, 20];
     final current = TorBridges.groupCount();
-    var pick = current;
+    var pick = opts.contains(current) ? current : 6;
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -2367,12 +2418,12 @@ class _EnginesPageState extends State<EnginesPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('هر کانفیگ از گروه پل متفاوتی استفاده میکند. پیشنهاد: ۶ کانفیگ.', style: TextStyle(color: p.sub, fontSize: 12.5, height: 1.6)),
+            Text('هر کانفیگ از گروه پل متفاوتی استفاده میکند؛ هرچه بیشتر، مسیرهای متنوع‌تر. پیشنهاد: ۶ کانفیگ.', style: TextStyle(color: p.sub, fontSize: 12.5, height: 1.6)),
             const SizedBox(height: 14),
-            for (final n in [1, 3, 6, 8])
+            for (final n in opts)
               RadioListTile<int>(
                 value: n, groupValue: pick, activeColor: p.accent,
-                onChanged: (v) => setState(() => pick = v ?? 6),
+                onChanged: (v) => setState(() => pick = v ?? pick),
                 title: Text('$n کانفیگ', style: TextStyle(color: p.text, fontSize: 14)),
               ),
           ],
@@ -2530,6 +2581,16 @@ class _EnginesPageState extends State<EnginesPage> {
                         onSelected: (_) async {
                           await ProtonApi.setConfigCount(n);
                           if (mounted) setState(() {});
+                          if (!mounted) return;
+                          // انتخاب بلافاصله اعمال شود: اگر ورود شده باشد همین
+                          // حالا کانفیگ‌ها با همین تعداد ساخته می‌شوند.
+                          if (ProtonApi.session == null) {
+                            snack(context,
+                                'تعداد کانفیگ روی $n تنظیم شد — بعد از ورود اعمال می‌شود');
+                          } else {
+                            snack(context, 'دریافت $n کانفیگ Proton…');
+                            await _fetchProton();
+                          }
                         },
                         selectedColor: const Color(0xFF8B5CF6),
                         backgroundColor: const Color(0xFF141A28),
@@ -2542,7 +2603,12 @@ class _EnginesPageState extends State<EnginesPage> {
                 if (ProtonApi.session == null)
                   Row(children: [
                     Expanded(child: SizedBox(height: 46, child: FilledButton(
-                      onPressed: () => startProtonSignUp(context),
+                      onPressed: () async {
+                        // مرورگر باز می‌شود؛ با برگشتن به اپ، صفحهٔ ورود خودکار
+                        _afterSignup = true;
+                        final opened = await startProtonSignUp(context);
+                        if (!opened && mounted) _afterSignup = false;
+                      },
                       style: FilledButton.styleFrom(backgroundColor: const Color(0xFF8B5CF6), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                       child: const Text('ثبت‌نام رایگان', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                     ))),
