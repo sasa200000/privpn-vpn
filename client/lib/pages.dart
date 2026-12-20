@@ -3429,6 +3429,7 @@ class _AdvancedPageState extends State<AdvancedPage> {
       'upstream: ${Store.upstreamProxyEnabled}  lite: ${Store.lite.value}',
       'syncError: ${Api.lastSyncError}',
       'libsingbox: ${VpnService.I.coreDiag}',
+      'android: ${VpnService.I.androidDiag}',
       // Tor: وضعیت پروسه + tail لاگ خودِ Tor تا علتِ خروج (مثلاً قفل
       // DataDirectory یا خطای Bridge) در گزارش تشخیصی دیده شود.
       'tor: running=${TorEngine.running} port=${TorEngine.socksPort} err=${TorEngine.lastError}',

@@ -988,6 +988,15 @@ class VpnService with WidgetsBindingObserver {
   /// خلاصهٔ وضعیت مسیریابی هستهٔ sing-box برای گزارش تشخیصی (مسیر + دیاگنوستیک extract)
   String get coreDiag => 'singbox=${AndroidVpn.singboxPath ?? 'یافت‌نشد'} • ${AndroidVpn.libDiag}';
 
+  /// وضعیت پلتفرم برای گزارش تشخیصی: هستهٔ VPN اندروید و کتابخانهٔ Tor.
+  /// برای تشخیصِ «فیکسها روی این دستگاه هستند یا نه» (مثلاً uid پروسهٔ u0_a…
+  /// و مسیر فعلی کتابخانه‌ها که بعد از هر آپدیت عوض می‌شود).
+  String get androidDiag {
+    if (!Platform.isAndroid) return 'desktop';
+    return 'vpn=${status.value.phase} • '
+        'tor=${TorEngine.running ? 'up:${TorEngine.socksPort}' : 'down'}';
+  }
+
   Future<String?> _attemptCore(Map<String, dynamic> cfg) async {
     final link = '${cfg['link']}';
     final info = parseLink(link);

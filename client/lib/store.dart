@@ -9,7 +9,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 final bool kFancy = false;
 
 /// نسخه‌ی نمایشی برنامه (باید با pubspec یکی باشد)؛ در پروفایل و پنل ادمین دیده می‌شود
-const String kAppVersion = '1.0.3';
+/// نسخهٔ واقعی ساخت را ورک‌فلو با `--dart-define=APP_VERSION=1.0.N` می‌فرستد؛
+/// بدون آن (مثلاً ساخت محلی) «۱.۰.۳» نشان داده می‌شود. دانستن نسخهٔ واقعی
+/// داخل گزارش تشخیصی لازم است تا معلوم شود فیکسها روی دستگاه هستند یا نه.
+const String kAppVersion =
+    String.fromEnvironment('APP_VERSION', defaultValue: '1.0.3');
 
 class P {
   final Color bg, card, border, text, sub, accent, accent2;

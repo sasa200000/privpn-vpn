@@ -203,10 +203,18 @@ class TorEngine {
   /// کشتن پروسه‌های باقی‌ماندهٔ Tor/PT همین برنامه.
   ///
   /// فقط وقتی صدا زده می‌شود که پروسهٔ خودِ ما اصلاً بالا نیست (`_proc ==
-  /// null`)؛ هر پروسه‌ای که مسیر باینری‌های خودمان را در cmdline داشته باشد
-  /// یتیم شده و باید برود، وگرنه DataDirectory قفل می‌ماند. از روی cmdline
-  /// در /proc تشخیص داده می‌شود (همهٔ UID خودِ برنامه خوانا هستند).
+  /// null`)؛ هر پروسه‌ای که نام باینری‌های خودمان را در cmdline داشته باشد
+  /// یتیم شده و باید برود، وگرنه DataDirectory قفل می‌ماند.
+  ///
+  /// تشخیص با **نام فایل** (نه مسیر کامل) است: بعد از هر بروزرسانی اپ، مسیر
+  /// کتابخانه‌ها عوض می‌شود (`/data/app/~~…/lib/arm64`) و پروسهٔ باقی‌ماندهٔ
+  /// نسخهٔ قبلی دیگر با مسیر جدید پیدا نمی‌شود — دقیقاً اتفاقی که باعث بود
+  /// بعد از آپدیت همچنان «another Tor process … same data directory» بیاید.
+  /// خواندن `/proc/<pid>/cmdline` فقط برای UID خودِ برنامه ممکن است، پس
+  /// ناخواسته به پروسهٔ هیچ اپ دیگری دست نمی‌زنیم.
   static Future<void> _killLeftovers(List<String> binaries) async {
+    final names = <String>{for (final b in binaries) b.split('/').last};
+    if (names.isEmpty) return;
     try {
       final entries = Directory('/proc').listSync(followLinks: false);
       for (final e in entries) {
@@ -218,7 +226,7 @@ class TorEngine {
         } catch (_) {
           continue; // پروسهٔ دیگری در /proc خوانا نیست
         }
-        if (!binaries.any((b) => b.isNotEmpty && cmd.contains(b))) continue;
+        if (!names.any((n) => cmd.contains(n))) continue;
         try {
           Process.killPid(int.parse(name), ProcessSignal.sigkill);
         } catch (_) {}
