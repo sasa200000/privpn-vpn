@@ -2517,6 +2517,28 @@ class _EnginesPageState extends State<EnginesPage> {
                   ),
                 ]),
                 const SizedBox(height: 12),
+                // تعداد کانفیگ: ۶ / ۱۰ / ۱۵ / ۲۰ (ذخیره میشود و بعد از ورود اعمال میشود)
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    const Text('تعداد کانفیگ:',
+                        style: TextStyle(color: Color(0xFFC4B5FD), fontSize: 12, fontWeight: FontWeight.w700)),
+                    for (final n in ProtonApi.configCounts)
+                      ChoiceChip(
+                        label: Text('$n', style: const TextStyle(fontSize: 12)),
+                        selected: ProtonApi.configCount == n,
+                        onSelected: (_) async {
+                          await ProtonApi.setConfigCount(n);
+                          if (mounted) setState(() {});
+                        },
+                        selectedColor: const Color(0xFF8B5CF6),
+                        backgroundColor: const Color(0xFF141A28),
+                        labelStyle: const TextStyle(color: Colors.white),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 if (ProtonApi.session == null)
                   Row(children: [
                     Expanded(child: SizedBox(height: 46, child: FilledButton(

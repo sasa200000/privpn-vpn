@@ -15,15 +15,28 @@ import 'proton_srp.dart';
 /// (see skill `third-party-api-integration`, references/proton-api.md).
 class ProtonApi {
   static const _base = 'https://vpn-api.proton.me';
-  // Impersonates the official Linux client (version-gated: older strings get 5003).
-  static const _appVersion = 'linux-vpn-gui@6.6.0+x86-64';
-  static const _userAgent = 'ProtonVPN/6.6.0 (Linux; ubuntu/26.04)';
+  // Impersonates the official Linux client. Version-gated: stale values get
+  // HTTP 422 Code 5003. Follows python-proton-vpn-api-core stable (7.0.0).
+  static const _appVersion = 'linux-vpn@7.0.0';
+  static const _userAgent = 'ProtonVPN/7.0.0 (Linux; ubuntu/26.04)';
   static const _kSession = 'proton_session';
   static const _kKey = 'proton_keypair';
   static const _kCertAt = 'proton_cert_at';
 
+  /// Allowed numbers of configs the user can ask for.
+  static const configCounts = [6, 10, 15, 20];
+  static const _kCount = 'proton_config_count';
+
   /// How many configs `fetchConfigs` creates (best servers, distinct countries).
-  static const configCount = 6;
+  /// Persisted through [Store] so the choice survives app restarts.
+  static int get configCount {
+    final n = int.tryParse(Store.getStr(_kCount));
+    return (n != null && configCounts.contains(n)) ? n : configCounts.first;
+  }
+
+  /// Persist a user choice, clamping to the allowed values.
+  static Future<void> setConfigCount(int n) =>
+      Store.setStr(_kCount, '${configCounts.contains(n) ? n : configCounts.first}');
 
   // ---------------------------------------------------------------- session
 
@@ -39,10 +52,24 @@ class ProtonApi {
 
   static String? get username => session?.username;
 
-  static Future<void> logout() => Store.setStr(_kSession, '');
+  static Future<void> logout() async {
+    // The WireGuard key is registered per account. Drop it on logout so a
+    // different account can't reuse a key (and timestamp) registered for the
+    // previous one.
+    await Store.setStr(_kSession, '');
+    await Store.setStr(_kKey, '');
+    await Store.setStr(_kCertAt, '');
+  }
 
-  static Future<void> _saveSession(ProtonSession s) =>
-      Store.setStr(_kSession, jsonEncode(s.toJson()));
+  static Future<void> _saveSession(ProtonSession s) async {
+    final old = session;
+    // A different account must not reuse the previous account's WG key.
+    if (old != null && old.uid != s.uid) {
+      await Store.setStr(_kKey, '');
+      await Store.setStr(_kCertAt, '');
+    }
+    await Store.setStr(_kSession, jsonEncode(s.toJson()));
+  }
 
   // ---------------------------------------------------------------- errors
 
@@ -133,9 +160,10 @@ class ProtonApi {
 
   // ---------------------------------------------------------------- login
 
-  /// SRP-6a login. [totp] is required when the account has TOTP 2FA
-  /// (throws [ProtonNeed2fa] first so the UI can show the code field).
-  /// [hvToken] replays a solved captcha challenge (see [ProtonException.verifyToken]).
+  /// SRP-6a login. [totp] is the 2FA code, submitted in a separate
+  /// `/core/v4/auth/2fa` call after the SRP auth (the official flow).
+  /// Throws [ProtonNeed2fa] when the account requires a code so the UI can
+  /// ask for it. [hvToken] replays a solved captcha challenge.
   static Future<ProtonSession> login(
     String username,
     String password, {
@@ -156,12 +184,6 @@ class ProtonApi {
     final bEphemeral = base64.decode(info['ServerEphemeral'] as String);
     final srpSession = info['SRPSession'] as String;
 
-    final twoFa = info['2FA'];
-    final totpEnabled = twoFa is Map && ((twoFa['TOTP'] as num?)?.toInt() ?? 0) == 1;
-    if (totpEnabled && (totp == null || totp.trim().isEmpty)) {
-      throw const ProtonNeed2fa();
-    }
-
     final p = ProtonSrp.proofs(
       modulus: modulus,
       salt: salt,
@@ -170,13 +192,12 @@ class ProtonApi {
       version: version,
     );
 
+    // The official flow never puts TwoFactorCode in the initial auth body.
     final authBody = <String, dynamic>{
       'Username': u,
       'ClientEphemeral': base64.encode(p.clientEphemeral),
       'ClientProof': base64.encode(p.clientProof),
       'SRPSession': srpSession,
-      'PersistentCookies': 0,
-      if (totpEnabled) 'TwoFactorCode': totp!.trim(),
     };
 
     Map<String, dynamic> r;
@@ -194,14 +215,37 @@ class ProtonApi {
       throw const ProtonException(0, 'تأیید هویت سرور ناموفق بود — اتصال قطع شد');
     }
 
+    // Build the session from the SRP response so we can use its token for
+    // the potential 2FA step.
     final expiresIn = (r['ExpiresIn'] as num?)?.toInt() ?? 2592000;
-    final s = ProtonSession(
+    var s = ProtonSession(
       uid: r['UID'] as String,
       accessToken: r['AccessToken'] as String,
       refreshToken: r['RefreshToken'] as String,
       username: u,
       expiresAt: DateTime.now().millisecondsSinceEpoch + expiresIn * 1000,
     );
+
+    // Does this account still need 2FA to grant the VPN scope?
+    final twoFa = r['2FA'];
+    final twoFaOn = twoFa is Map && ((twoFa['Enabled'] as num?)?.toInt() ?? 0) == 1;
+    final scopes = r['Scopes'];
+    final hasVpnScope = (scopes is List && scopes.contains('vpn')) ||
+        ('${r['Scope'] ?? ''}').contains('vpn');
+    if (twoFaOn && !hasVpnScope && (totp == null || totp.trim().isEmpty)) {
+      throw const ProtonNeed2fa();
+    }
+    if (twoFaOn && !hasVpnScope) {
+      // Submit the code in its own request, authenticated with the SRP token.
+      await _req(
+        'POST',
+        '/core/v4/auth/2fa',
+        body: {'TwoFactorCode': totp!.trim()},
+        s: s,
+        hvToken: hvToken,
+      );
+    }
+
     await _saveSession(s);
     return s;
   }
@@ -303,11 +347,12 @@ class ProtonApi {
           'DeviceName': 'privpn-${dev.length > 8 ? dev.substring(0, 8) : dev}',
           'Duration': '10080 min',
           'Features': {
-            'netshield-level': 0,
-            'moderate-nat': false,
-            'port-forwarding': false,
-            'vpn-accelerator': false,
-            'bouncing': true,
+            // Official API keys (python-proton-vpn-api-core / go-vpn-lib).
+            // The old snake_case guesses were silently ignored by the server.
+            'NetShieldLevel': 0,
+            'RandomNAT': false,
+            'SplitTCP': false,
+            'PortForwarding': false,
           },
         },
         s: s,
@@ -324,6 +369,7 @@ class ProtonApi {
   /// Fetch the server list and save up to [configCount] `proton://` custom
   /// configs (replacing previous ones). Returns how many were saved.
   static Future<int> fetchConfigs() async {
+    final count = configCount;
     final s = await _validSession();
     final keys = await _keys();
     await _certificate(s, keys);
@@ -382,12 +428,12 @@ class ProtonApi {
     final picked = <({Map<String, dynamic> ls, Map<String, dynamic> phys})>[];
     final countries = <String>{};
     for (final e in entries) {
-      if (picked.length >= configCount) break;
+      if (picked.length >= count) break;
       final c = e.ls['ExitCountry'] as String? ?? '';
       if (countries.add(c)) picked.add(e);
     }
     for (final e in entries) {
-      if (picked.length >= configCount) break;
+      if (picked.length >= count) break;
       if (!picked.contains(e)) picked.add(e);
     }
 
