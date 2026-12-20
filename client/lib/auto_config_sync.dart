@@ -4,17 +4,16 @@ import 'api.dart';
 import 'cf_config.dart';
 import 'store.dart';
 
-/// همگامی خودکار لیست سرورها با کانال Cloudflare.
+/// گرفتن خودکار لیست سرورها بدون توکن و بدون دخالت کاربر.
 ///
-/// اپ ادمین لیست کانفیگها را در فضای KV حساب کاربر منتشر میکند (همان فضایی
-/// که ورکر `privpn-configs` میخواند). در اپ کاربر، این سرویس هنگام بالا آمدن
-/// و هر ۵ دقیقه:
-///  ۱) لیست را از ورکر عمومی میخواند و در `Store.serverConfigs` میریزد
-///  ۲) اگر لیست خالی باشد و توکن+فضای ذخیره روی دستگاه موجود است، آخرین
-///     لیست محلی (مثلاً کانفیگهایی که خود کاربر از طریق اپ ادمین ساخته) را
-///     خودش منتشر میکند تا ور-worker خالی نماند.
-///  ۳) اگر لیست خالی است و هیچ منبع محلی هم وجود ندارد، فقط صبر میکند و
-///     کانفیگهای محلی/دستی را پاک نمیکند.
+/// جریان:
+///  ۱) اگر آدرس ورکر کلودفلر ذخیره است، لیست را از همان ورکر عمومی میخواند.
+///  ۲) اگر لیست خالی است یا آدرسی ذخیره نشده، از Supabase (پشتیبان دوم)
+///     میخواند.
+///  ۳) بعد از لاگین موفق پروتون/وینداسکراب هم دوباره چک میکند تا کانفیگهای
+///     مربوط به اکانت تازه واردشده فوراً ظاهر شوند.
+///
+/// توکن و پنل کلودفلر حذف شد؛ همه چیز با لاگین و منبع عمومی کار میکند.
 class AutoConfigSync {
   AutoConfigSync._();
 
@@ -29,52 +28,29 @@ class AutoConfigSync {
     Timer.periodic(const Duration(minutes: 5), (_) => unawaited(run()));
   }
 
-  /// خواندن (و در صورت امکان انتشار) لیست. کاری را که قبلاً کاربر با زدن
-  /// دکمهها انجام میداد، خودش انجام میدهد.
+  /// خواندن لیست (ورکر → Supabase). خطاها یا لیست خالیbra
+  /// چیزی را پاک نمیکنند.
   static Future<void> run() async {
     if (_running) return;
     _running = true;
     try {
+      List<Map<String, dynamic>> rows = const <Map<String, dynamic>>[];
       final url = Store.cfConfigUrl;
-      if (url.isEmpty) return; // هنوز پشتیبان ساخته نشده
-
-      List<Map<String, dynamic>> rows;
-      try {
-        rows = await CfConfig.fetchList(url, timeout: 10);
-      } catch (_) {
-        return; // شبکه بسته است؛ لیست محلی دستنخورده میماند
-      }
-
-      if (rows.isEmpty) {
-        // لیست خالی: اگر توکن و فضای ذخیره ذخیره شده و لیست محلی دستمان هست،
-        // خودمان منتشرش میکنیم (همان کاری که دکمه «انتشار» میکرد).
-        final token = Store.cfToken;
-        final ns = Store.cfNs;
-        final acc = Store.cfAccount;
-        final local = Store.serverConfigs;
-        if (token.isNotEmpty && ns.isNotEmpty && acc.isNotEmpty && local.isNotEmpty) {
-          final out = [
-            for (final c in local)
-              {
-                'id': '${c['id']}',
-                'name': '${c['name'] ?? ''}',
-                'quota_gb': c['quotaGb'] ?? 0,
-                'expires': '${c['expires'] ?? ''}',
-                'link': '${c['link'] ?? ''}',
-                'protocol': '${c['protocol'] ?? ''}',
-                'transport': '${c['transport'] ?? ''}',
-                'country': '${c['country'] ?? ''}',
-                'code': '${c['code'] ?? ''}',
-              },
-          ];
-          await CfConfig.publish(token, acc, ns, out);
-          rows = out;
-        } else {
-          return; // نه لیست هست و نه منبعی که بخواهد منتشر شود
+      if (url.isNotEmpty) {
+        try {
+          rows = await CfConfig.fetchList(url, timeout: 10);
+        } catch (_) {
+          // شبکه بسته یا ورکر inactive → منبع بعدی
         }
       }
+      if (rows.isEmpty) {
+        // Supabase (منبع دوم) — دقیقاً همان خواندنی که Api.sync انجام میدهد
+        try {
+          rows = await Api.fetchPublicConfigs();
+        } catch (_) {}
+      }
+      if (rows.isEmpty) return;
 
-      // نوشتن لیست در Store (همان کاری که Api.sync میکرد) — بیصدا.
       final clean = rows
           .where((r) => '${r['id']}'.isNotEmpty && '${r['link']}'.trim().isNotEmpty)
           .map((r) => <String, dynamic>{
@@ -92,7 +68,6 @@ class AutoConfigSync {
           .toList();
       if (clean.isEmpty) return;
       final sig = clean.map((e) => '${e['id']}:${e['link']}').join('|');
-      // مقایسه با دفعهٔ قبل تا کش پینگ بیهوده پاک نشود
       if (sig == _lastSig) return;
       _lastSig = sig;
       await Store.setConfigs(clean);

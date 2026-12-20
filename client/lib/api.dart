@@ -160,6 +160,13 @@ class Api {
   static String _sig(List<Map<String, dynamic>> l) => l.map((e) => '${e['id']}|${e['link']}|${e['name']}|${e['quotaGb']}|${e['expires']}').join(',');
 
   // بعد از افزودن/حذف سرور شخصی: لیست ادمین را بلافاصله و بی‌قید به امضا دوباره زنده از دیتابیس می‌گیرد
+  /// خواندن عمومی لیست کانفیگها (فقط از منبع زنده، بدون کش محلی) —
+  /// مورد استفادهٔ همگامی خودکار موقع باز شدن اپ.
+  static Future<List<Map<String, dynamic>>> fetchPublicConfigs() async {
+    final list = await _fetchServerConfigs(timeout: 10);
+    return list;
+  }
+
   static Future<void> refreshConfigs() async {
     final g = ++_cfgGen;
     try {
