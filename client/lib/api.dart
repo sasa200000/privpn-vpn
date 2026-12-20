@@ -184,8 +184,16 @@ class Api {
     if (cf.isNotEmpty) {
       try {
         final rows = await CfConfig.fetchList(cf, timeout: timeout);
-        lastSyncError = '';
-        return [for (final e in rows) _cfg(e)].where((e) => !'${e['id']}'.startsWith('default-')).toList();
+        final out = [
+          for (final e in rows) _cfg(e)
+        ].where((e) => !'${e['id']}'.startsWith('default-')).toList();
+        // لیستِ خالی یعنی هنوز چیزی منتشر نشده (مثلاً «انتشار: (0)»).
+        // در این حالت نباید کانفیگ‌های محلی/ادمین با یک آرایهٔ خالی پاک شوند؛
+        // به منبع بعدی می‌رویم و کانفیگ‌ها دست‌نخورده می‌مانند.
+        if (out.isNotEmpty) {
+          lastSyncError = '';
+          return out;
+        }
       } catch (_) {
         // به Supabase (پشتیبان) می‌رویم
       }

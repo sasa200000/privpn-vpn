@@ -3146,10 +3146,40 @@ class _AdvancedPageState extends State<AdvancedPage> {
     super.dispose();
   }
 
+  /// توکن فعلی؛ اگر در فیلد نیست از ذخیرهٔ دستگاه خوانده می‌شود (بعد از بستن
+  /// و باز کردن اپ فیلد خالی است ولی توکن ذخیره شده — قبلاً انتشار/ساخت با
+  /// «اول توکن را وارد کن» رد می‌شد در حالی که توکن ذخیره بود).
+  String _cfTok() {
+    final t = _cfTokenCtl.text.trim();
+    return t.isNotEmpty ? t : Store.cfToken;
+  }
+
+  /// موجودی واقعی KV را از خودِ ورکر می‌خواند (همان چیزی که کاربران می‌بینند)
+  Future<void> _cfCheck() async {
+    final url = Store.cfConfigUrl;
+    if (url.isEmpty) {
+      snack(context, 'اول آدرس پشتیبان را بساز یا وارد کن');
+      return;
+    }
+    setState(() => _cfBusy = true);
+    try {
+      final rows = await CfConfig.fetchList(url, timeout: 12);
+      final bad = rows.where((r) => '${r['link'] ?? ''}'.trim().isEmpty).length;
+      if (!mounted) return;
+      snack(context, rows.isEmpty
+          ? 'ورکر جواب می‌دهد ولی لیست خالی است (هیچ کانفیگی منتشر نشده)'
+          : '${rows.length} کانفیگ روی ورکر هست${bad > 0 ? ' • $bad مورد لینک خالی دارد' : ''} ✓');
+    } catch (e) {
+      if (mounted) snack(context, 'خواندن از ورکر ناموفق: $e');
+    } finally {
+      if (mounted) setState(() => _cfBusy = false);
+    }
+  }
+
   /// ساخت/به‌روزرسانی فضای KV + ورکر خواننده و ذخیرهٔ آدرس عمومی
   Future<void> _cfBuild() async {
     if (_cfBusy) return;
-    final token = _cfTokenCtl.text.trim();
+    final token = _cfTok();
     if (token.isEmpty) {
       snack(context, 'اول توکن API کلودفلر را وارد کن');
       return;
@@ -3182,7 +3212,7 @@ class _AdvancedPageState extends State<AdvancedPage> {
   /// انتشار لیست سرورهای همین دستگاه در فضای KV
   Future<void> _cfPublish() async {
     if (_cfBusy) return;
-    final token = _cfTokenCtl.text.trim();
+    final token = _cfTok();
     if (token.isEmpty) {
       snack(context, 'اول توکن API کلودفلر را وارد کن');
       return;
@@ -3248,7 +3278,13 @@ class _AdvancedPageState extends State<AdvancedPage> {
     _cfLinksCtl.clear();
     if (mounted) setState(() {});
     if (mounted) snack(context, '${links.length} کانفیگ اضافه شد');
-    if (Store.cfNs.isNotEmpty && _cfTokenCtl.text.trim().isNotEmpty) await _cfPublish();
+    // اگر آدرس/فضای ذخیره ذخیره شده باشد، بدون نیاز به توکن هم منتشر می‌شود؛
+    // اگر توکن هم موجود بود همان مسیر قبلی (که NS را هم می‌سازد) می‌رود.
+    if (Store.cfNs.isNotEmpty && _cfTok().isNotEmpty) {
+      await _cfPublish();
+    } else if (Store.cfConfigUrl.isNotEmpty && _cfTok().isEmpty) {
+      snack(context, 'برای انتشار روی ورکر، توکن کلودفلر را وارد کن');
+    }
   }
 
   /// تغییر دستی آدرس پشتیبان (برای دستگاه‌های دیگر)
@@ -3763,6 +3799,15 @@ class _AdvancedPageState extends State<AdvancedPage> {
           title: 'انتشار کانفیگ‌های فعلی (${Store.serverConfigs.length})',
           subtitle: 'لیست سرورهای همین دستگاه را در فضای ذخیره ذخیره می‌کند',
           onTap: _cfBusy ? null : _cfPublish,
+        ),
+        // بررسی موجودی واقعی: بدون این، کاربر بعد از «انتشار» فکر می‌کند کار
+        // شده ولی لیست روی ورکر خالی است (یا برعکس) و چیزی معلوم نمی‌شود.
+        STile(
+          icon: Icons.fact_check_outlined,
+          iconColor: const Color(0xFF29E07F),
+          title: _cfBusy ? 'در حال بررسی...' : 'بررسی کانفیگ‌های روی ورکر',
+          subtitle: 'همان چیزی که دستگاه‌های دیگر دریافت می‌کنند را می‌خواند و می‌شمارد',
+          onTap: _cfBusy ? null : _cfCheck,
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
