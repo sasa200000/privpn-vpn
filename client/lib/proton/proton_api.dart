@@ -14,7 +14,15 @@ import 'proton_srp.dart';
 /// Base URL and headers are LIVE-verified against vpn-api.proton.me
 /// (see skill `third-party-api-integration`, references/proton-api.md).
 class ProtonApi {
-  static const _base = 'https://vpn-api.proton.me';
+  // Multiple Proton gateway hosts serve the same API. If one is blocked on a
+  // network (common in Iran), the next is tried. The working host is cached
+  // for the rest of the session.
+  static const _bases = [
+    'https://vpn-api.proton.me',
+    'https://api.protonvpn.ch',
+    'https://account.protonvpn.com/api',
+  ];
+  static int _baseIdx = 0;
   // Impersonates the official Linux client. Version-gated: stale values get
   // HTTP 422 Code 5003. Follows python-proton-vpn-api-core stable (7.0.0).
   static const _appVersion = 'linux-vpn@7.0.0';
@@ -102,60 +110,80 @@ class ProtonApi {
     ProtonSession? s,
     String? hvToken,
   }) async {
-    final c = HttpClient()..connectionTimeout = const Duration(seconds: 15);
-    try {
-      final rq = await c.openUrl(method, Uri.parse('$_base$path'));
-      rq.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-      rq.headers.set('x-pm-appversion', _appVersion);
-      rq.headers.set('x-pm-apiversion', '4');
-      rq.headers.set(HttpHeaders.userAgentHeader, _userAgent);
-      if (s != null) {
-        rq.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${s.accessToken}');
-        rq.headers.set('x-pm-uid', s.uid);
-      }
-      if (hvToken != null) {
-        rq.headers.set('x-pm-human-verification-token', hvToken);
-        rq.headers.set('x-pm-human-verification-token-type', 'captcha');
-      }
-      if (body != null) rq.add(utf8.encode(jsonEncode(body)));
-      final resp = await rq.close().timeout(const Duration(seconds: 30));
-      final text = await resp.transform(utf8.decoder).join();
+    final proxy = Store.upstreamProxyEnabled && Store.upstreamProxy.isNotEmpty
+        ? Store.upstreamProxy
+        : null;
 
-      Map<String, dynamic> j;
+    // Try each gateway host: the first that answers (even with an API error)
+    // is reachable, so we stick to it. Only connection-level failures advance
+    // to the next host. This survives a blocked vpn-api.proton.me.
+    ProtonException? connError;
+    for (var attempt = 0; attempt < _bases.length; attempt++) {
+      final idx = (_baseIdx + attempt) % _bases.length;
+      final c = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+      // Proton's domains are blocked on many networks (notably inside Iran).
+      // Route through the app's upstream proxy when the user has one configured.
+      if (proxy != null) c.findProxy = (_) => 'PROXY $proxy';
       try {
-        j = jsonDecode(text) as Map<String, dynamic>;
-      } catch (_) {
-        throw ProtonException(resp.statusCode, 'پاسخ نامعتبر از سرور Proton');
-      }
-      final code = (j['Code'] as num?)?.toInt() ?? resp.statusCode;
+        final rq = await c.openUrl(method, Uri.parse('${_bases[idx]}$path'));
+        rq.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+        rq.headers.set('x-pm-appversion', _appVersion);
+        rq.headers.set('x-pm-apiversion', '4');
+        rq.headers.set(HttpHeaders.userAgentHeader, _userAgent);
+        if (s != null) {
+          rq.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${s.accessToken}');
+          rq.headers.set('x-pm-uid', s.uid);
+        }
+        if (hvToken != null) {
+          rq.headers.set('x-pm-human-verification-token', hvToken);
+          rq.headers.set('x-pm-human-verification-token-type', 'captcha');
+        }
+        if (body != null) rq.add(utf8.encode(jsonEncode(body)));
+        final resp = await rq.close().timeout(const Duration(seconds: 45));
+        final text = await resp.transform(utf8.decoder).join();
 
-      // Human verification (captcha): HTTP 422, body Code 9001.
-      if (code == 9001) {
-        final d = j['Details'];
-        final details = d is Map<String, dynamic> ? d : const <String, dynamic>{};
-        final token = details['HumanVerificationToken'] as String?;
-        final url = details['WebUrl'] as String? ??
-            (token != null
-                ? 'https://verify.proton.me/?methods=captcha&token=$token'
-                : null);
-        throw ProtonException(9001, _msg(9001, null),
-            verifyUrl: url, verifyToken: token);
+        Map<String, dynamic> j;
+        try {
+          j = jsonDecode(text) as Map<String, dynamic>;
+        } catch (_) {
+          throw ProtonException(resp.statusCode, 'پاسخ نامعتبر از سرور Proton');
+        }
+        final code = (j['Code'] as num?)?.toInt() ?? resp.statusCode;
+
+        // Any parsed response means this host is reachable — remember it.
+        _baseIdx = idx;
+
+        // Human verification (captcha): HTTP 422, body Code 9001.
+        if (code == 9001) {
+          final d = j['Details'];
+          final details = d is Map<String, dynamic> ? d : const <String, dynamic>{};
+          final token = details['HumanVerificationToken'] as String?;
+          final url = details['WebUrl'] as String? ??
+              (token != null
+                  ? 'https://verify.proton.me/?methods=captcha&token=$token'
+                  : null);
+          throw ProtonException(9001, _msg(9001, null),
+              verifyUrl: url, verifyToken: token);
+        }
+        if (code != 1000 && code != 1001) {
+          throw ProtonException(code, _msg(code, j['Error'] as String?));
+        }
+        return j;
+      } on ProtonException {
+        rethrow;
+      } on TimeoutException {
+        connError = const ProtonException(-2, 'پاسخی از Proton نرسید — اتصال یا پراکسی خود را بررسی کنید');
+      } on SocketException catch (e) {
+        connError = ProtonException(-1,
+            'اتصال به Proton برقرار نشد (${e.message ?? 'network'}) — دامنه Proton در شبکهٔ شما مسدود است؛ از پراکسی یا سرور دیگری استفاده کنید');
+      } on HandshakeException {
+        connError = const ProtonException(-1, 'اتصال امن به Proton برقرار نشد');
+      } finally {
+        c.close(force: true);
       }
-      if (code != 1000 && code != 1001) {
-        throw ProtonException(code, _msg(code, j['Error'] as String?));
-      }
-      return j;
-    } on ProtonException {
-      rethrow;
-    } on TimeoutException {
-      throw ProtonException(-2, 'پاسخی از Proton نرسید — اینترنت را بررسی کنید');
-    } on SocketException {
-      throw ProtonException(-1, 'اتصال به Proton برقرار نشد');
-    } on HandshakeException {
-      throw ProtonException(-1, 'اتصال امن به Proton برقرار نشد');
-    } finally {
-      c.close(force: true);
     }
+    throw connError ??
+        const ProtonException(-1, 'اتصال به Proton برقرار نشد');
   }
 
   // ---------------------------------------------------------------- login
