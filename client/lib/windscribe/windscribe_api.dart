@@ -112,6 +112,7 @@ class WindscribeApi {
   static int _hostIdx = 0;
   static String _appVersion = _appVersions.first;
   static String _secureToken = '';
+  static String _secureTokenSig = '';
   static int _secureTokAt = 0;
   static final ValueNotifier<String> stage = ValueNotifier<String>('');
 
@@ -360,9 +361,11 @@ class WindscribeApi {
   // ------------------------------------------------------------- ورود
 
   /// توکن امنیتی رسمی: همهٔ کلاینت‌های Windscribe قبل از `POST /Session`
-  /// از `AuthToken/login` می‌گیرند و به‌صورت `secure_token` می‌فرستند.
-  /// **بهترین تلاش است** — اگر این درخواست شکست بخورد ورود بدون آن ادامه
-  /// می‌یابد (تا اتصالِ بد، ورودِ درست را خراب نکند).
+  /// از `AuthToken/login` می‌گیرند و به‌صورت `secure_token` **به‌همراه
+  /// `secure_token_sig`** می‌فرستند. امضای لازم:
+  /// `sha256(secure_token + SIGNATURE_TOKEN)` — همان ثابتِ رسمی در
+  /// `wsnet/src/settings.h` (`signatureToken()`).
+  /// تست زنده: بدون امضا → 708 «Security token signature is required».
   static Future<void> _fetchSecureToken(String user) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     if (_secureToken.isNotEmpty && now - _secureTokAt < 5 * 60 * 1000) return;
@@ -373,12 +376,20 @@ class WindscribeApi {
       final tok = d is Map ? '${d['token'] ?? ''}' : '';
       if (tok.isNotEmpty) {
         _secureToken = tok;
+        _secureTokenSig =
+            _sha256('$tok$_signatureToken');
         _secureTokAt = now;
       }
     } catch (_) {
       // بهترین تلاش؛ بدون توکن ادامه می‌دهیم
     }
   }
+
+  /// همان `signatureToken()` کلاینت رسمی (wsnet/src/settings.h).
+  static const String _signatureToken =
+      'if_you_copy_this_you_might_die_a_painful_death';
+
+  static String _sha256(String s) => sha256.convert(utf8.encode(s)).toString();
 
   /// ورود با ایمیل/رمز. نسخهٔ ناسازگار کلاینت (1337) را خودکار با نسخهٔ
   /// بعدی امتحان می‌کند و نسخهٔ کارکرد را ذخیره می‌کند.
@@ -400,6 +411,7 @@ class WindscribeApi {
               'username': user.trim(),
               'password': pass,
               if (_secureToken.isNotEmpty) 'secure_token': _secureToken,
+              if (_secureTokenSig.isNotEmpty) 'secure_token_sig': _secureTokenSig,
               if (totp != null && totp.isNotEmpty) '2fa_code': totp,
             });
         final d = j['data'];
@@ -430,6 +442,7 @@ class WindscribeApi {
         if (e.code == 708 && !tokenRetried) {
           tokenRetried = true;
           _secureToken = '';
+          _secureTokenSig = '';
           _secureTokAt = 0;
           continue;
         }
