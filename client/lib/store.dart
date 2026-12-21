@@ -245,7 +245,8 @@ class Store {
     final id = '${c['id']}';
     return id.startsWith('custom-') ||
         id.startsWith('proton-') ||
-        id.startsWith('windscribe-');
+        id.startsWith('windscribe-') ||
+        id.startsWith('geph-');
   }
 
   /// حذف همهٔ کانفیگ‌هایی که با [prefix] شروع می‌شوند (مثلاً `proton-`).

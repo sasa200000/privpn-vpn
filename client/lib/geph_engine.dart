@@ -28,6 +28,11 @@ class GephEngine {
   static final List<String> _log = <String>[];
   static Completer<bool>? _starting;
 
+  /// کلید اجرای فعلی (secret|constraint|dryRun). موتور یک پروسه است و
+  /// constraint موقع اجرا عوض نمی‌شود؛ اگر کانفیگِ بعدی کشور دیگری
+  /// خواست، مثل TorEngine.setGroup پروسه باید از نو بالا بیاید.
+  static String _runningKey = '';
+
   static bool get running => _proc != null;
   static List<String> get log => List.unmodifiable(_log);
 
@@ -55,6 +60,7 @@ class GephEngine {
   static Future<void> stop() async {
     final p = _proc;
     _proc = null;
+    _runningKey = '';
     socksPort = 0;
     if (p == null) return;
     try {
@@ -77,19 +83,32 @@ class GephEngine {
   }
 
   /// اجرای موتور. [dryRun] یعنی فقط سوکت کنترل، بدون تونل (برای ثبتنام
-  /// رایگان و لیست سرورها).
+  /// رایگان). در حالت عادی تا **متصل شدن واقعی تونل** صبر می‌کند
+  /// (`conn_info == Connected`)، نه فقط تا بالا آمدن سوکت کنترل؛ وگرنه
+  /// پینگ/اتصالِ بلافاصله بعد از start همیشه -1 (Timeout) می‌گرفت.
+  /// [exitConstraint] همان مقدار JSON پروتکل است (`auto` یا
+  /// `{"country":"US"}` / `{"country_city":["US","New York"]}`).
   static Future<bool> start({
     required String secret,
     bool dryRun = false,
     int bootstrapSec = 60,
+    Object? exitConstraint,
   }) async {
-    if (_proc != null && !dryRun) return true;
+    final key =
+        '$secret|${exitConstraint ?? 'auto'}|${dryRun ? 'dry' : 'live'}';
+    if (_proc != null && !dryRun) {
+      if (_runningKey == key) return true;
+      // کشور/سکرتِ دیگری لازم است: پروسهٔ قبلی با constraint قدیمی بالا
+      // مانده؛ متوقفش کن تا _startNow با کانفیگ جدید بیاید.
+      await stop();
+    }
     final pending = _starting;
     if (pending != null) return pending.future;
     final c = Completer<bool>();
     _starting = c;
     try {
-      final ok = await _startNow(secret, dryRun, bootstrapSec);
+      final ok = await _startNow(secret, dryRun, bootstrapSec, key,
+          exitConstraint: exitConstraint);
       if (!c.isCompleted) c.complete(ok);
       return ok;
     } catch (e) {
@@ -102,7 +121,8 @@ class GephEngine {
   }
 
   static Future<bool> _startNow(
-      String secret, bool dryRun, int bootstrapSec) async {
+      String secret, bool dryRun, int bootstrapSec, String key,
+      {Object? exitConstraint}) async {
     lastError = '';
     _log.clear();
     final exe = binary;
@@ -113,6 +133,7 @@ class GephEngine {
     final base = await Directory.systemTemp.createTemp('privpn_geph_');
     controlPath = '${base.path}/control.sock';
     final cache = '${base.path}/cache';
+    await Directory(cache).create(recursive: true);
     // اطمینان از قابل اجرا بودن باینری (روی بعضی دستگاهها extract بدون
     // بیت اجرا میشود)
     try {
@@ -127,6 +148,7 @@ class GephEngine {
       socks: dryRun ? null : '127.0.0.1:$port',
       control: controlPath,
       cache: cache,
+      exitConstraint: exitConstraint ?? 'auto',
     );
     final cf = File('${base.path}/config.json');
     await cf.writeAsString(jsonEncode(conf));
@@ -159,6 +181,7 @@ class GephEngine {
     unawaited(p.exitCode.then((code) {
       if (identical(_proc, p)) {
         _proc = null;
+        _runningKey = '';
         socksPort = 0;
       }
       if (!done.isCompleted) {
@@ -169,17 +192,39 @@ class GephEngine {
 
     // صبر تا سوکت کنترل آماده شود
     final deadline = DateTime.now().add(Duration(seconds: bootstrapSec));
+    var controlUp = false;
     while (DateTime.now().isBefore(deadline)) {
       if (await _reachable()) {
-        if (!done.isCompleted) done.complete(true);
-        return true;
+        controlUp = true;
+        break;
       }
       if (_proc == null) break;
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
-    if (done.isCompleted) return done.future;
-    lastError = 'Geph تا $bootstrapSec ثانیه بالا نیامد • ${_tail}';
+    if (!controlUp) {
+      if (done.isCompleted) return done.future;
+      lastError = 'Geph تا $bootstrapSec ثانیه بالا نیامد • ${_tail}';
+      await stop();
+      return false;
+    }
+    _runningKey = key;
+    if (dryRun) {
+      if (!done.isCompleted) done.complete(true);
+      return true;
+    }
+    // سوکت کنترل بالا آمده ولی تونل هنوز Connecting است؛ منتظر Connected
+    // بمان وگرنه delay() بلافاصله -1 (Timeout) می‌دهد.
+    while (DateTime.now().isBefore(deadline)) {
+      if (_proc == null) break;
+      if (await connected()) {
+        if (!done.isCompleted) done.complete(true);
+        return true;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    if (done.isCompleted) return false;
     await stop();
+    lastError = 'Geph تا $bootstrapSec ثانیه متصل نشد • ${_tail}';
     return false;
   }
 
@@ -245,6 +290,36 @@ class GephEngine {
       return r['state'] == 'Connected' && sessions is List && sessions.isNotEmpty;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// خروجی‌های شبکه از خودِ موتور (`net_status`): نقشهٔ hostname ←
+  /// [pubkey, descriptor, metadata]. descriptor: country/city/load.
+  /// خالی یعنی موتور هنوز broker را نگرفته (در dryRun هم کار می‌کند
+  /// چون broker_rpc به broker وصل می‌شود).
+  static Future<List<Map<String, dynamic>>> exits() async {
+    try {
+      final r = await _rpc('net_status', timeoutMs: 30000);
+      if (r is! Map) return const <Map<String, dynamic>>[];
+      final raw = r['exits'];
+      if (raw is! Map) return const <Map<String, dynamic>>[];
+      final out = <Map<String, dynamic>>[];
+      raw.forEach((host, v) {
+        if (v is List && v.length >= 2 && v[1] is Map) {
+          final d = (v[1] as Map).cast<String, dynamic>();
+          out.add(<String, dynamic>{
+            'host': '$host',
+            'country': '${d['country'] ?? ''}'.toUpperCase(),
+            'city': '${d['city'] ?? ''}',
+            'load': (d['load'] as num?)?.toDouble() ?? 1.0,
+          });
+        }
+      });
+      out.sort(
+          (a, b) => (a['load'] as double).compareTo(b['load'] as double));
+      return out;
+    } catch (_) {
+      return const <Map<String, dynamic>>[];
     }
   }
 
@@ -341,6 +416,7 @@ class GephEngine {
     required String? socks,
     required String control,
     required String cache,
+    Object exitConstraint = 'auto',
   }) {
     return <String, dynamic>{
       'socks5_listen': socks,
@@ -348,7 +424,7 @@ class GephEngine {
       'pac_listen': null,
       'control_listen': null,
       'control_listen_unix': control,
-      'exit_constraint': 'auto',
+      'exit_constraint': exitConstraint,
       'allow_direct': !dryRun,
       'cache': cache,
       'broker': <String, dynamic>{

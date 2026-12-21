@@ -131,12 +131,28 @@ LinkInfo parseLink(String link) {
   final frag = hashAt < 0 ? '' : _dec(l.substring(hashAt + 1));
   final noFrag = hashAt < 0 ? l : l.substring(0, hashAt);
   if (scheme == 'geph') {
-    // geph://SECRET#name — موتور گپ، حساب رایگان (secret) در لینک
-    final secret = noFrag.substring('geph://'.length).split('/').first.trim();
+    // geph://SECRET[@CC[:CITY]]#name — موتور گپ، حساب رایگان در لینک.
+    // بدون پسوند = auto؛ با کشور/شهر = همان خروجی مشخص (هر کانفیگِ
+    // کشور جدا یک ردیف در لیست می‌شود).
+    final body = noFrag.substring('geph://'.length);
+    final at = body.indexOf('@');
+    final secret = (at < 0 ? body : body.substring(0, at)).split('/').first.trim();
+    final sel = at < 0 ? '' : body.substring(at + 1).split('/').first.trim();
+    Object constraint = 'auto';
+    if (sel.isNotEmpty) {
+      final cc = sel.split(':');
+      final country = cc.first.toUpperCase();
+      constraint = cc.length > 1 && cc[1].isNotEmpty
+          ? <String, dynamic>{
+              'country_city': <String>[country, cc.sublist(1).join(':')],
+            }
+          : <String, dynamic>{'country': country};
+    }
     return LinkInfo('geph', 'tcp', <String, dynamic>{
       'type': 'geph',
       'link': l,
       'secret': secret,
+      'exit_constraint': constraint,
     }, name: frag, engine: 'geph');
   }
   if (scheme == 'tor') {

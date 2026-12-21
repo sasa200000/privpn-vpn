@@ -26,6 +26,17 @@ void main() {
   check('page link embeds secret',
       pageSrc.contains(r"'geph://$secret#") && !pageSrc.contains("'geph://Geph#"));
 
+  // لینکهای چندکانفیگی: @CC و @CC:City باید constraint درست بدهند و
+  // لینک ساده auto بماند (سازگار با کانفیگ قبلی geph-main).
+  final cInfo = parseLink('geph://12345678901234567890123456789012@US#Geph · US');
+  check('country link secret', '${cInfo.outbound?['secret']}' == '12345678901234567890123456789012');
+  check('country constraint', '${cInfo.outbound?['exit_constraint']}'.contains('US'));
+  final cityInfo = parseLink('geph://12345678901234567890123456789012@NL:Amsterdam#Geph · NL');
+  check('city constraint',
+      '${cityInfo.outbound?['exit_constraint']}'.contains('NL') &&
+          '${cityInfo.outbound?['exit_constraint']}'.contains('Amsterdam'));
+  check('plain link auto', '${info.outbound?['exit_constraint']}' == 'auto');
+
   // ۲) کانفیgi که GephEngine میسازد: کلیدهای مجاز و مقادیر اصلی
   final cfg = <String, dynamic>{
     'socks5_listen': '127.0.0.1:10808',

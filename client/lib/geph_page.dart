@@ -94,28 +94,61 @@ class _GephPageState extends State<GephPage> {
 
   Future<void> _save(String secret) async {
     await Store.setStr('geph_secret', secret);
-    // لینک باید secret واقعی را داخل خودش داشته باشد؛ پارسر `geph://SECRET`
-    // را میخواند. نسخهٔ قبلی کلمهٔ ثابت «Geph» را میگذاشت و همهٔ اتصالها
-    // با سکرت اشتباه fail میشدند.
-    final link = 'geph://$secret#Geph · حساب رایگان';
-    final row = <String, dynamic>{
-      'id': 'geph-main',
-      'name': 'Geph · حساب رایگان',
-      'quotaGb': 0,
-      'expires': '',
-      'link': link,
-      'protocol': 'geph',
-      'transport': 'tcp',
-      'country': 'Geph Network',
-      'code': '',
-    };
-    // ردیف قبلی (با لینک خرابِ نسخهٔ قبل) را بهروز کن، تکراری نساز.
-    if (Store.customConfigs.any((c) => '${c['id']}' == 'geph-main')) {
-      await Store.updateCustom('geph-main', row);
-    } else {
-      await Store.addCustom(row);
-    }
+    await _saveMany(secret);
     if (mounted) setState(() {});
+  }
+
+  /// چند کانفیگ Geph می‌سازد: یکی auto + یکی برای هر کشورِ خروجی‌های
+  /// واقعی شبکه (از `net_status` موتور). secret در همه یکی است؛ فرقشان
+  /// فقط suffix لینک است (`@CC` / `@CC:City`).
+  Future<int> _saveMany(String secret) async {
+    await Store.setStr('geph_secret', secret);
+    var exits = const <Map<String, dynamic>>[];
+    try {
+      final up = await GephEngine.start(secret: secret, dryRun: true, bootstrapSec: 40);
+      if (up) {
+        exits = await GephEngine.exits();
+        await GephEngine.stop();
+      }
+    } catch (_) {}
+    final seen = <String>{};
+    final rows = <Map<String, dynamic>>[];
+    void add(String id, String name, String sel, String country) {
+      if (!seen.add(id)) return;
+      final link = sel.isEmpty
+          ? 'geph://$secret#Geph · حساب رایگان'
+          : 'geph://$secret@$sel#Geph · $name';
+      rows.add(<String, dynamic>{
+        'id': id,
+        'name': 'Geph · $name',
+        'quotaGb': 0,
+        'expires': '',
+        'link': link,
+        'protocol': 'geph',
+        'transport': 'tcp',
+        'country': country.isEmpty ? 'Geph Network' : country,
+        'code': '',
+      });
+    }
+
+    add('geph-main', 'حساب رایگان (خودکار)', '', '');
+    final byCountry = <String, Map<String, dynamic>>{};
+    for (final e in exits) {
+      final cc = '${e['country'] ?? ''}'.toUpperCase();
+      if (cc.length != 2) continue;
+      byCountry.putIfAbsent(cc, () => e);
+    }
+    byCountry.forEach((cc, e) {
+      final city = '${e['city'] ?? ''}'.trim();
+      add('geph-$cc', city.isEmpty ? cc : '$cc · $city',
+          city.isEmpty ? cc : '$cc:$city', cc);
+    });
+    // ردیف‌های قدیمی geph-* را که دیگر در لیست نیستند نگه ندار.
+    await Store.removeByPrefix('geph-');
+    for (final r in rows) {
+      await Store.addCustom(r);
+    }
+    return rows.length;
   }
 
   @override
@@ -205,14 +238,41 @@ class _GephPageState extends State<GephPage> {
             icon: const Icon(Icons.key_outlined),
             label: const Text('وارد کردن کد حساب موجود'),
           ),
+          if (_code.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              onPressed: exe == null
+                  ? null
+                  : () async {
+                      setState(() {
+                        _busy = true;
+                        _error = null;
+                      });
+                      try {
+                        final n = await _saveMany(_code);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text('$n کانفیگ Geph ساخته شد')));
+                        }
+                      } catch (e) {
+                        if (mounted) setState(() => _error = '$e');
+                      } finally {
+                        if (mounted) setState(() => _busy = false);
+                      }
+                    },
+              icon: const Icon(Icons.layers_outlined),
+              label: const Text('ساخت همهٔ کانفیگ‌های Geph (هر کشور)'),
+            ),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 14),
             Text(_error!, style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
           ],
           const SizedBox(height: 20),
           Text(
-            'بعد از ساخت حساب، کانفیگ «Geph · حساب رایگان» به لیست اضافه میشود '
-            'و مثل بقیهٔ کانفیگها قابل اتصال است.',
+            'بعد از ساخت حساب، چند کانفیگ Geph (خودکار + هر کشور) به لیست اضافه میشود '
+            'و مثل بقیهٔ کانفیگها قابل اتصال است. با دکمهٔ «ساخت همه» لیست کشورها '
+            'از خودِ شبکهٔ Geph تازه می‌شود.',
             style: TextStyle(color: p.sub, fontSize: 12, height: 1.7),
           ),
         ],
