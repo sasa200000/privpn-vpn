@@ -1284,14 +1284,27 @@ class _LocationsPageState extends State<LocationsPage> {
         await Future.wait([for (var k = 0; k < workers; k++) worker()]);
       }
 
-      final firstBudget = Duration(seconds: list.length * 16 + 30);
-      final alive = List<Map<String, dynamic>>.from(list);
-      alive.sort((a, b) => list.indexOf(a).compareTo(list.indexOf(b)));
-      await runPass(alive, 1, true).timeout(firstBudget, onTimeout: () {});
+      // موازی ولی محدود: Proton/WireGuard (sing-box، پروسهٔ جدا) و بقیه با
+      // چند کارگر همزمان تست می‌شوند تا ۶ کانفیگ Tor + چند Proton در بودجهٔ
+      // معقول جا شوند. قبلاً workers=1 بود و اولین Torِ کند (تا ۱۴۰ ثانیه)
+      // همهٔ بعدی‌ها (Protonها) را گرسنه می‌گذاشت و کل لیست Timeout می‌شد.
+      // Torها عمداً با یک کارگر جدا و بعد از بقیه می‌آیند چون یک bootstrap
+      // مشترک دارند و نباید با پینگ‌های sing-box قفل شوند.
+      bool isTor(Map<String, dynamic> c) =>
+          parseLink('${c['link']}').engine == 'tor';
+      final torItems = [for (final c in list) if (isTor(c)) c];
+      final otherItems = [for (final c in list) if (!isTor(c)) c];
+      final sortedOthers = List<Map<String, dynamic>>.from(otherItems)
+        ..sort((a, b) => list.indexOf(a).compareTo(list.indexOf(b)));
+      final firstBudget = Duration(seconds: list.length * 20 + 60);
+      await Future.wait([
+        runPass(sortedOthers, sortedOthers.length > 6 ? 4 : 3, true),
+        if (torItems.isNotEmpty) runPass(torItems, 1, true),
+      ]).timeout(firstBudget, onTimeout: () {});
       if (!ctl.cancelRequested && best == null) {
         final failed = [for (final c in list) if (!Api.validPing(_ms['${c['id']}'] ?? -1)) c];
         if (failed.isNotEmpty) {
-          await runPass(failed.take(4).toList(), 1, false).timeout(const Duration(seconds: 40), onTimeout: () {});
+          await runPass(failed.take(4).toList(), 2, false).timeout(const Duration(seconds: 90), onTimeout: () {});
         }
       }
       if (ctl.cancelRequested) return 'cancelled';

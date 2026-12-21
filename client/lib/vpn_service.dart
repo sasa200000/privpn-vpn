@@ -78,7 +78,7 @@ class VpnService with WidgetsBindingObserver {
   final ValueNotifier<List<StepView>> steps = ValueNotifier(const []);
   final ValueNotifier<List<DnsResult>> dnsResults = ValueNotifier(const []);
   final ValueNotifier<List<PingRes>> pingResults = ValueNotifier(const []);
-  final _Sem _winSem = _Sem(Platform.isAndroid ? 3 : 8);
+  final _Sem _winSem = _Sem(Platform.isAndroid ? 4 : 8);
   final _Sem _pingSem = _Sem(16);
 
   final _Sem _v2Gate = _Sem(1);
@@ -895,7 +895,16 @@ class VpnService with WidgetsBindingObserver {
       final Future<int> f;
       if (info.engine == 'tor') {
         // Tor اول باید بالا بیاید (پل WebTunnel)؛ همان پروسه برای پینگ بعدی هم میماند.
-        f = Platform.isAndroid ? TorEngine.delay() : Future<int>.value(-1);
+        // گروهِ همین کانفیگ را قبل از بالا آمدن اعمال کن: قبلاً پینگ همیشه با
+        // گروه پیش‌فرض «main» بود و همهٔ ۶ کانفیگ یک مسیر را می‌زدند؛ اگر آن
+        // مسیر مرده بود همه Timeout می‌شدند، هرچند گروه‌های دیگر سالم بودند.
+        final group = '${info.outbound?['group'] ?? ''}';
+        f = Platform.isAndroid
+            ? (group.isEmpty
+                ? TorEngine.delay()
+                : TorEngine.setGroup(group)
+                    .then((_) => TorEngine.delay()))
+            : Future<int>.value(-1);
       } else if (info.engine == 'geph') {
         final secret = '${info.outbound?['secret'] ?? ''}';
         f = Platform.isAndroid && secret.isNotEmpty
@@ -940,10 +949,13 @@ class VpnService with WidgetsBindingObserver {
     if (!File(exe).existsSync()) return -1;
     final epoch = _pingEpoch;
     await _winSem.acquire();
+    if (epoch != _pingEpoch) {
+      _winSem.release();
+      return -1;
+    }
     Process? p;
     File? f;
     try {
-      if (epoch != _pingEpoch) return -1;
       final hp = await _freePort();
       final sp = await _freePort();
       final ap = await _freePort();
@@ -1110,10 +1122,15 @@ class VpnService with WidgetsBindingObserver {
     }
     final epoch = _pingEpoch;
     await _winSem.acquire();
+    // سمافور گرفته شد؛ اگر در صف بودیم و تست لغو شده epoch عوض شده است.
+    // (قبلاً return -1 بدون release باعث نشت سمافور و Timeout شدن بقیه می‌شد.)
+    if (epoch != _pingEpoch) {
+      _winSem.release();
+      return -1;
+    }
     Process? p;
     File? f;
     try {
-      if (epoch != _pingEpoch) return -1;
       final hp = await _freePort();
       final conf = buildSingboxConfig(sb, httpPort: hp, socksPort: hp, template: Cores.templateFor(link), android: Platform.isAndroid);
       if (conf == null) return -1;

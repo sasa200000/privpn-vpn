@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../net_route.dart';
 import 'windscribe_api.dart';
+import 'windscribe_captcha_widget.dart';
 import 'windscribe_signup_page.dart';
 
 /// ورود به حساب Windscribe و دریافت خودکار کانفیگ‌های WireGuard.
@@ -29,6 +30,8 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
   bool _auto = false;
   bool _netFail = false;
   bool _rateFail = false;
+  bool _captchaFail = false;
+  WindscribeNeedCaptcha? _captcha;
   String? _error;
 
   @override
@@ -56,7 +59,12 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
     if (state == AppLifecycleState.resumed && mounted) setState(() {});
   }
 
-  Future<void> _submit({bool viaOtherIp = false}) async {
+  Future<void> _submit({
+    bool viaOtherIp = false,
+    String? captchaSolution,
+    List<double>? trailX,
+    List<double>? trailY,
+  }) async {
     if (WindscribeApi.rateLimited && !viaOtherIp) {
       // محدودیت سرور با آیپی فعلی است؛ به‌جای قفلِ کامل، راه‌های دور زدن
       // (Tor / پروکسی = آیپی دیگر) را هم نشان بده تا کاربر بتواند همین حالا ادامه دهد.
@@ -77,6 +85,7 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
       _error = null;
       _netFail = false;
       _rateFail = false;
+      _captchaFail = false;
     });
     try {
       // اگر نشست از تلاش قبلی مانده باشد فقط کانفیگ‌ها را بگیر؛ دوباره زدنِ
@@ -86,6 +95,9 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
           _user.text,
           _pass.text,
           totp: _need2fa ? _totp.text : null,
+          captchaSolution: captchaSolution,
+          captchaTrailX: trailX,
+          captchaTrailY: trailY,
         );
       }
       if (_auto) {
@@ -95,6 +107,13 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
       }
       final n = await WindscribeApi.fetchConfigs();
       if (mounted) Navigator.pop(context, n);
+    } on WindscribeNeedCaptcha catch (cap) {
+      // سرور اسلایدر می‌خواهد؛ همان‌جا روی همین صفحه نشانش بده.
+      setState(() {
+        _captcha = cap;
+        _busy = false;
+        _error = null;
+      });
     } on WindscribeNeed2fa {
       setState(() {
         _need2fa = true;
@@ -107,6 +126,9 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
         _error = e.message;
         _netFail = e.code == -1;
         _rateFail = e.code == 707;
+        _captchaFail = e.code == 708;
+        // حل رد شد → چلنج تازه را از سرور بگیر (توکن قبلی سوخته).
+        if (e.code == 708) _captcha = WindscribeApi.pendingCaptcha;
       });
     } catch (e) {
       setState(() {
@@ -233,6 +255,31 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
                             color: Color(0xFFF87171), fontSize: 13, height: 1.5),
                       ),
                     ],
+                    // اسلایدر کپچا (وقتی سرور 708 می‌دهد)
+                    if (_captcha != null && !_busy) ...[
+                      const SizedBox(height: 12),
+                      WindscribeCaptchaSolver(
+                        key: ValueKey<String>(_captcha!.secureToken),
+                        challenge: _captcha!,
+                        onSolved: (solution, trailX, trailY) {
+                          _captcha = null;
+                          _submit(
+                            viaOtherIp: true,
+                            captchaSolution: solution,
+                            trailX: trailX,
+                            trailY: trailY,
+                          );
+                        },
+                      ),
+                      if (_captchaFail) ...[
+                        const SizedBox(height: 6),
+                        const Text(
+                          'حل درست نبود؛ دوباره تکه را تا جای خالی بکش.',
+                          style: TextStyle(
+                              color: Color(0xFFFCA5A5), fontSize: 12),
+                        ),
+                      ],
+                    ],
                     // مرحلهٔ کاری حین اتصال (مثلاً بالا آوردن Tor)
                     ValueListenableBuilder<String>(
                       valueListenable: WindscribeApi.stage,
@@ -263,7 +310,7 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
                               ),
                             ),
                     ),
-                    if ((_netFail || _rateFail) && !_busy) ...[
+                    if ((_netFail || _rateFail || _captchaFail) && !_busy) ...[
                       const SizedBox(height: 12),
                       Container(
                         padding: const EdgeInsets.all(12),

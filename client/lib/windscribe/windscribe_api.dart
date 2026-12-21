@@ -76,6 +76,27 @@ class WindscribeNeed2fa implements Exception {
   String toString() => 'کد دو مرحله‌ای لازم است';
 }
 
+/// سرور کپچای تصویری (اسلایدر) می‌خواهد؛ کاربر باید تکه را تا جای خالی
+/// بکشد و بعد با همان [solution]/[trailX]/[trailY] دوباره وارد شد.
+/// (پاسخ AuthToken/login فیلد `captcha` دارد: background/slider به‌صورت
+/// base64 و `top` ارتفاع قرارگیری قطعه.)
+class WindscribeNeedCaptcha implements Exception {
+  const WindscribeNeedCaptcha({
+    required this.secureToken,
+    required this.secureTokenSig,
+    required this.backgroundB64,
+    required this.sliderB64,
+    required this.top,
+  });
+  final String secureToken;
+  final String secureTokenSig;
+  final String backgroundB64;
+  final String sliderB64;
+  final int top;
+  @override
+  String toString() => 'کپچای امنیتی لازم است';
+}
+
 class WindscribeApi {
   WindscribeApi._();
 
@@ -114,6 +135,10 @@ class WindscribeApi {
   static String _secureToken = '';
   static String _secureTokenSig = '';
   static int _secureTokAt = 0;
+
+  /// آخرین چلنج کپچا (اگر سرور داده باشد) تا صفحهٔ ورود اسلایدر را نشان دهد.
+  static WindscribeNeedCaptcha? pendingCaptcha;
+
   static final ValueNotifier<String> stage = ValueNotifier<String>('');
 
   // ------------------------------------------------------------- حساب
@@ -277,8 +302,10 @@ class WindscribeApi {
         return WindscribeException(
             code, 'چند دقیقه بعد دوباره تلاش کنید (محدودیت تعداد ورود)');
       case 708:
+        // سرور کپچا می‌خواهد (پاسخ AuthToken فیلد captcha دارد)؛ پیام قدیمی
+        // «توکن نامعتبر» گمراه‌کننده بود چون کاربر هیچ راهی برای حلش نداشت.
         return WindscribeException(
-            code, 'توکن امنیتی نامعتبر شد — دوباره تلاش کنید');
+            code, 'Windscribe تأیید امنیتی (کپچا) می‌خواهد — اسلایدر را کامل کن');
       case 1313:
         return WindscribeException(
             code, 'سقف کلیدهای WireGuard پر است؛ دوباره تلاش کنید');
@@ -431,10 +458,15 @@ class WindscribeApi {
   /// `secure_token_sig`** می‌فرستند. امضای لازم:
   /// `sha256(secure_token + SIGNATURE_TOKEN)` — همان ثابتِ رسمی در
   /// `wsnet/src/settings.h` (`signatureToken()`).
-  /// تست زنده: بدون امضا → 708 «Security token signature is required».
+  ///
+  /// اگر سرور برای این آی‌پی/حساب کپچا بخواهد، پاسخ AuthToken فیلد
+  /// `captcha` دارد (تصویر پس‌زمینه+تکه به‌صورت base64 و `top`). آن را در
+  /// [pendingCaptcha] می‌گذاریم تا صفحهٔ ورود اسلایدر را نشان دهد؛ ارسال
+  /// solution با همان توکن انجام می‌شود (تست زنده: بدون حل کپچا → 708).
   static Future<void> _fetchSecureToken(String user) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (_secureToken.isNotEmpty && now - _secureTokAt < 5 * 60 * 1000) return;
+    if (_secureToken.isNotEmpty && now - _secureTokAt < 10 * 60 * 1000) return;
+    pendingCaptcha = null;
     try {
       final j = await _req('/AuthToken/login',
           isLogin: true, extra: <String, String>{'username': user.trim()});
@@ -442,9 +474,22 @@ class WindscribeApi {
       final tok = d is Map ? '${d['token'] ?? ''}' : '';
       if (tok.isNotEmpty) {
         _secureToken = tok;
-        _secureTokenSig =
-            _sha256('$tok$_signatureToken');
+        _secureTokenSig = _sha256('$tok$_signatureToken');
         _secureTokAt = now;
+        final cap = d is Map ? d['captcha'] : null;
+        if (cap is Map) {
+          final bg = '${cap['background'] ?? ''}';
+          final sl = '${cap['slider'] ?? ''}';
+          if (bg.isNotEmpty && sl.isNotEmpty) {
+            pendingCaptcha = WindscribeNeedCaptcha(
+              secureToken: tok,
+              secureTokenSig: _secureTokenSig,
+              backgroundB64: bg,
+              sliderB64: sl,
+              top: (cap['top'] as num?)?.toInt() ?? 0,
+            );
+          }
+        }
       }
     } catch (_) {
       // بهترین تلاش؛ بدون توکن ادامه می‌دهیم
@@ -459,8 +504,18 @@ class WindscribeApi {
 
   /// ورود با ایمیل/رمز. نسخهٔ ناسازگار کلاینت (1337) را خودکار با نسخهٔ
   /// بعدی امتحان می‌کند و نسخهٔ کارکرد را ذخیره می‌کند.
+  ///
+  /// اگر سرور کپچا بخواهد و [captchaSolution] داده نشده باشد،
+  /// [WindscribeNeedCaptcha] پرتاب می‌شود تا صفحهٔ ورود اسلایدر را نشان دهد؛
+  /// بعد از حل، کاربر دوباره صدا می‌زند با:
+  /// `login(user, pass, captchaSolution: '...', captchaTrailX: [...], captchaTrailY: [...])`
+  /// (همان پارامترهای `buildCaptchaParams` در wsnet: secure_token/sign،
+  /// captcha_solution و captcha_trail[x][i]/[y][i] با ۳ رقم اعشار.)
   static Future<WindscribeSession> login(String user, String pass,
-      {String? totp}) async {
+      {String? totp,
+      String? captchaSolution,
+      List<double>? captchaTrailX,
+      List<double>? captchaTrailY}) async {
     final startedVersion = _appVersion;
     var tried = 0;
     var tokenRetried = false;
@@ -468,18 +523,36 @@ class WindscribeApi {
       tried++;
       try {
         // کلاینت‌های رسمی Windscribe قبل از /Session حتماً `secure_token` را از
-        // AuthToken/login می‌گیرند؛ بدون آن سرور با 708 «Security token is
-        // required» جواب می‌دهد (و پشت‌سرِ زدن، محدودیت 707 هم می‌آید).
+        // AuthToken/login می‌گیرند؛ بدون آن سرور با 708 جواب می‌دهد (و پشت‌سرِ
+        // زدن، محدودیت 707 هم می‌آید).
         await _fetchSecureToken(user);
-        final j = await _req('/Session',
-            isLogin: true,
-            extra: <String, String>{
-              'username': user.trim(),
-              'password': pass,
-              if (_secureToken.isNotEmpty) 'secure_token': _secureToken,
-              if (_secureTokenSig.isNotEmpty) 'secure_token_sig': _secureTokenSig,
-              if (totp != null && totp.isNotEmpty) '2fa_code': totp,
-            });
+        // کپچا لازم است اما حل داده نشده → به صفحهٔ ورود بگو اسلایدر نشان دهد.
+        // (قبلاً بي‌حل ادامه می‌دادیم و کاربر فقط «توکن نامعتبر» می‌دید.)
+        if (pendingCaptcha != null &&
+            (captchaSolution == null || captchaSolution.isEmpty)) {
+          throw pendingCaptcha!;
+        }
+        final extra = <String, String>{
+          'username': user.trim(),
+          'password': pass,
+          if (_secureToken.isNotEmpty) 'secure_token': _secureToken,
+          if (_secureTokenSig.isNotEmpty) 'secure_token_sig': _secureTokenSig,
+          if (totp != null && totp.isNotEmpty) '2fa_code': totp,
+          if (captchaSolution != null && captchaSolution.isNotEmpty)
+            'captcha_solution': captchaSolution,
+        };
+        if (captchaTrailX != null && captchaTrailY != null) {
+          final n = captchaTrailX.length < captchaTrailY.length
+              ? captchaTrailX.length
+              : captchaTrailY.length;
+          for (var i = 0; i < n; i++) {
+            extra['captcha_trail[x][$i]'] =
+                captchaTrailX[i].toStringAsFixed(3);
+            extra['captcha_trail[y][$i]'] =
+                captchaTrailY[i].toStringAsFixed(3);
+          }
+        }
+        final j = await _req('/Session', isLogin: true, extra: extra);
         final d = j['data'];
         final data = d is Map<String, dynamic> ? d : <String, dynamic>{};
         final token = '${data['session_auth_hash'] ?? ''}';
@@ -512,14 +585,24 @@ class WindscribeApi {
             m.contains('verification code')) {
           throw const WindscribeNeed2fa();
         }
-        // 708: توکن امنیتی لازم/منقضی است → یک‌بار توکن تازه بگیر و دوباره
-        // بزن (بدون اینکه شمارندهٔ محدودیت 707 یک تلاش اضافه بسوزاند).
-        if (e.code == 708 && !tokenRetried) {
-          tokenRetried = true;
-          _secureToken = '';
-          _secureTokenSig = '';
-          _secureTokAt = 0;
-          continue;
+        // 708: کپچا/توکن لازم است. اگر حل کپچا داده نشده، دیگر بی‌حل تلاش
+        // نکن (هر تلاش هم سهمیهٔ 707 را می‌سوزاند)؛ صفحه اسلایدر نشان می‌دهد.
+        if (e.code == 708) {
+          if (captchaSolution == null || captchaSolution.isEmpty) {
+            final cap = pendingCaptcha;
+            if (cap != null) throw cap;
+            throw const WindscribeException(708,
+                'Windscribe تأیید امنیتی (کپچا) می‌خواهد — اسلایدر را کامل کن');
+          }
+          // حل داده شده ولی رد شد → توکن تازه و یک تلاشِ دوباره از صفحه
+          if (!tokenRetried) {
+            tokenRetried = true;
+            _secureToken = '';
+            _secureTokenSig = '';
+            _secureTokAt = 0;
+            pendingCaptcha = null;
+            continue;
+          }
         }
         // 1337: نسخهٔ کلاینت نامعتبر → نسخهٔ بعدی فهرست را امتحان کن
         if (e.code == 1337 && tried < _appVersions.length) {
