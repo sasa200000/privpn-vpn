@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import '../vpn_android.dart';
+import 'vpn_android.dart';
 
 /// خطای موتور Geph
 class GephError implements Exception {

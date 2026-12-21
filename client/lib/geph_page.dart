@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../geph_engine.dart';
-import '../store.dart';
-import '../vpn_android.dart';
+import 'geph_engine.dart';
+import 'store.dart';
+import 'vpn_android.dart';
 
 /// صفحهٔ موتور Geph: ساخت حساب رایگان (بدون ایمیل) و ذخیرهٔ کانفیگ
 /// `geph://SECRET#name` که دقیقاً مثل بقیهٔ کانفیگها در لیست ظاهر میشود.
