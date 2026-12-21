@@ -32,6 +32,7 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
   bool _rateFail = false;
   bool _captchaFail = false;
   WindscribeNeedCaptcha? _captcha;
+  final TextEditingController _captchaCtl = TextEditingController();
   String? _error;
 
   @override
@@ -50,6 +51,7 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
     _user.dispose();
     _pass.dispose();
     _totp.dispose();
+    _captchaCtl.dispose();
     super.dispose();
   }
 
@@ -255,26 +257,98 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
                             color: Color(0xFFF87171), fontSize: 13, height: 1.5),
                       ),
                     ],
-                    // اسلایدر کپچا (وقتی سرور 708 می‌دهد)
+                    // کپچا (وقتی سرور 708 می‌دهد): متنی (ASCII) یا اسلایدر تصویری
                     if (_captcha != null && !_busy) ...[
                       const SizedBox(height: 12),
-                      WindscribeCaptchaSolver(
-                        key: ValueKey<String>(_captcha!.secureToken),
-                        challenge: _captcha!,
-                        onSolved: (solution, trailX, trailY) {
-                          _captcha = null;
-                          _submit(
-                            viaOtherIp: true,
-                            captchaSolution: solution,
-                            trailX: trailX,
-                            trailY: trailY,
-                          );
-                        },
-                      ),
+                      if (_captcha!.isAscii) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0B1A12),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFF15803D)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Text(
+                                'کد داخل تصویر متنی را وارد کن:',
+                                style: TextStyle(
+                                    color: Color(0xFFBBF7D0),
+                                    fontSize: 12.5,
+                                    height: 1.6),
+                              ),
+                              const SizedBox(height: 8),
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF020617),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: SelectableText(
+                                  _captcha!.asciiArt!.trimRight(),
+                                  textDirection: TextDirection.ltr,
+                                  style: const TextStyle(
+                                    color: Color(0xFF86EFAC),
+                                    fontFamily: 'monospace',
+                                    fontSize: 14,
+                                    height: 1.15,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _captchaCtl,
+                                textDirection: TextDirection.ltr,
+                                maxLength: 16,
+                                style: const TextStyle(
+                                    color: Color(0xFFE2E8F0), fontSize: 15),
+                                decoration: _field('پاسخ کپچا', Icons.keyboard_alt_outlined),
+                              ),
+                              const SizedBox(height: 10),
+                              FilledButton(
+                                onPressed: () {
+                                  final a = _captchaCtl.text.trim();
+                                  if (a.isEmpty) return;
+                                  _captcha = null;
+                                  _submit(
+                                    viaOtherIp: true,
+                                    captchaSolution: a,
+                                  );
+                                },
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFF16A34A),
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12)),
+                                ),
+                                child: const Text('ارسال پاسخ و ورود',
+                                    style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ] else
+                        WindscribeCaptchaSolver(
+                          key: ValueKey<String>(_captcha!.secureToken),
+                          challenge: _captcha!,
+                          onSolved: (solution, trailX, trailY) {
+                            _captcha = null;
+                            _submit(
+                              viaOtherIp: true,
+                              captchaSolution: solution,
+                              trailX: trailX,
+                              trailY: trailY,
+                            );
+                          },
+                        ),
                       if (_captchaFail) ...[
                         const SizedBox(height: 6),
                         const Text(
-                          'حل درست نبود؛ دوباره تکه را تا جای خالی بکش.',
+                          'پاسخ درست نبود؛ کپچای تازه را حل کن.',
                           style: TextStyle(
                               color: Color(0xFFFCA5A5), fontSize: 12),
                         ),

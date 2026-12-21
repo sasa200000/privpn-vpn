@@ -453,12 +453,18 @@ class Api {
   // پینگ معتبر: بین ۱ تا ۱۲۰۰۰ میلی‌ثانیه (Timeout هسته‌ی V2rayNG ۱۲ ثانیه است). صفر یا منفی یعنی Timeout.
   static bool validPing(int ms) => ms >= 1 && ms <= 12000;
 
-  // پینگ واقعی (Relay): یک درخواست HTTP کامل از داخل پراکسی/هسته‌ی کانفیگ؛ نه TCP ساده.
+  // پینگ واقعی (Relay): یک درخواست HTTP کامل از داخل پراکسی/هستهٔ کانفیگ؛ نه TCP ساده.
   // زمان کل درخواست تا رسیدن پاسخ generate_204 به میلی‌ثانیه، یا -1 اگر شکست خورد.
-  // سریع: پینگ بالای ۳ ثانیه ویلید نیست، پس Timeout فقط ۴ ثانیه است؛ آدرس دوم (پشتیبان) فقط اگر اولی
-  // ~۹۰۰ms جواب نداد موازی شروع می‌شود و هر کدام زودتر جواب داد برنده است (به‌جای ۸+۸ ثانیه انتظار پشت‌سرهم).
-  static Future<int> delayVia(String proxy, {int timeoutSec = 3}) {
-    const urls = ['http://cp.cloudflare.com/generate_204', 'http://www.gstatic.com/generate_204'];
+  // مثل LivePing پروژهٔ MooshVpn: چند هدف (Cloudflare/gstatic/Google/1.1.1.1)
+  // با شروعِ جابه‌جا مسابقه می‌دهند و اولین جواب برنده است — یک هدفِ مرده
+  // (مثلاً cp.cloudflare در بعضی شبکه‌ها) نباید کل پینگ را -1 کند.
+  static Future<int> delayVia(String proxy, {int timeoutSec = 3}) async {
+    const urls = [
+      'http://cp.cloudflare.com/generate_204',
+      'http://www.gstatic.com/generate_204',
+      'http://www.google.com/generate_204',
+      'http://1.1.1.1/cdn-cgi/trace',
+    ];
     final done = Completer<int>();
     var failed = 0;
     void start(String u) {
@@ -471,10 +477,13 @@ class Api {
       });
     }
 
-    start(urls[0]);
-    Timer(const Duration(milliseconds: 900), () {
-      if (!done.isCompleted) start(urls[1]);
-    });
+    for (var i = 0; i < urls.length; i++) {
+      if (i > 0 && done.isCompleted) break;
+      start(urls[i]);
+      if (i < urls.length - 1) {
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+      }
+    }
     return done.future;
   }
 

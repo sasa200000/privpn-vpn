@@ -64,19 +64,32 @@ class TorEngine {
       lastError = 'لیست پل‌های WebTunnel خالی است';
       return const <String>[];
     }
-    // خطوط پل با آی‌پی placeholder نوشته می‌شوند (IPv6 از رنج RFC 3849 یا
-    // IPv4 ساختگی) و Tor آن را ترجیح می‌دهد و به آدرس ناموجود وصل می‌شود؛
-    // تنها آدرس واقعی، دامنهٔ url= است که webtunnel باید resolve کند.
-    // برای همین آی‌پی پل را با 1.1.1.1 جایگزین می‌کنیم تا Tor فقط از
-    // url= استفاده کند (در torrc هم `ClientUseIPv4 1` / `ClientUseIPv6 0`
-    // هست؛ `ClientUseIPv4Only` در Tor 0.4.9 اصلاً وجود ندارد).
-    return [
-      for (final b in chosen)
-        b.replaceFirst(
-          RegExp(r'webtunnel\s+(\[[^\]]+\]|\S+):\d+'),
-          'webtunnel 1.1.1.1:443',
-        ),
-    ];
+    // خطوط پل با placeholder آی‌پی نوشته می‌شوند و واقعی‌شان فقط در url= است
+    // که webtunnel dial می‌کند. اگر placeholder از رنج RFC 3849 (2001:db8::)
+    // باشد، Tor آن را به IPv4 ترجیح می‌دهد و روی گوشی‌های IPv4-only پروسهٔ
+    // پل خراب می‌شود — همان روش MooshVpn/Blackdey (ipv4PlaceholderLine):
+    // فقط IPv6های مستنداتی را با IPv4 مستنداتیِ **متفاوت برای هر پل**
+    // عوض می‌کنیم. (تعویض همه با یک آدرس مثل 1.1.1.1 اشتباه است: Tor خطوط
+    // با ip:port یکسان را «conflict» می‌داند و همه را به یکی جمع می‌کند.)
+    return [for (final b in chosen) _ipv4PlaceholderLine(b)];
+  }
+
+  /// `webtunnel [2001:db8:…]:443 … url=…` → `webtunnel 192.0.2.x:443 …`
+  /// با IP متفاوت برای هر خط (hash نام پل) تا Tor خطوط را یکی نکند.
+  static String _ipv4PlaceholderLine(String line) {
+    final m = RegExp(r'^(webtunnel)\s+(\[[0-9a-fA-F:]+\]|[^:\s]+):(\d+)\s+(.*)$',
+            caseSensitive: false)
+        .firstMatch(line.trim());
+    if (m == null) return line;
+    final host = m.group(2)!.replaceAll('[', '').replaceAll(']', '');
+    final isDoc6 = host.toLowerCase().startsWith('2001:db8');
+    if (!isDoc6) return line;
+    var hash = 0;
+    for (final ch in line.toLowerCase().codeUnits) {
+      hash = (hash * 31 + ch) & 0x7fffffff;
+    }
+    final octet = (hash % 254) + 1;
+    return 'webtunnel 192.0.2.$octet:${m.group(3)} ${m.group(4)}';
   }
 
   /// بالا آوردن Tor. اگر از قبل بالا باشد فوراً true برمی‌گرداند.
@@ -140,24 +153,40 @@ class TorEngine {
       }
 
       final port = await _freePort();
+      // گزینه‌های torrc عیناً از پروژهٔ کارکردی MooshVpn/Blackdey (TorRcWriter)
+      // برداشته شده‌اند — همان باینری libtor.so از همان مخزن می‌آید، پس این
+      // گزینه‌ها معتبرند. نکته‌های کلیدی: AvoidDiskWrites 0 تا consensus و
+      // guard state روی دisk بماند (شروع گرم)، FetchDirInfoEarly/ExtraEarly
+      // برای شبکه‌های کند، و AssumeReachable + UpdateBridgesFromAuthority 0
+      // تا Tor منتظر مجوز پل نماند.
       final rc = StringBuffer()
         ..writeln('DataDirectory ${dd.path}')
+        ..writeln('RunAsDaemon 0')
+        ..writeln('ClientOnly 1')
+        ..writeln('AvoidDiskWrites 0')
         ..writeln('SocksPort 127.0.0.1:$port')
         ..writeln('Log notice stdout')
-        ..writeln('ClientTransportPlugin webtunnel exec $pt')
-        // پل‌های WebTunnel با placeholder آی‌پی (RFC 3849) نوشته می‌شوند و
-        // واقعی‌شان فقط در url= است. آی‌پی پل قبلاً با 1.1.1.1 جایگزین شده
-        // تا Tor به آدرس ناموجود وصل نشود؛ اینجا فقط IPv4 را نگه می‌داریم.
-        // `ClientUseIPv4Only` در Tor 0.4.9 وجود ندارد و کل تور را با خطای
-        // «Unknown option» می‌کشت (روی دستگاه: بسته شد کد 1) — گزینه‌های
-        // معتبر `ClientUseIPv4` و `ClientUseIPv6` هستند.
+        ..writeln('SafeLogging 1')
+        ..writeln('DormantCanceledByStartup 1')
+        ..writeln('LearnCircuitBuildTimeout 1')
+        ..writeln('CircuitBuildTimeout 30')
+        ..writeln('KeepalivePeriod 60')
+        ..writeln('FetchDirInfoEarly 1')
+        ..writeln('FetchDirInfoExtraEarly 1')
+        // placeholderهای IPv6 پل (2001:db8::) قبلاً در _bridges به IPv4
+        // مستنداتیِ متفاوت تبدیل شده‌اند؛ اینجا فقط IPv6 را کامل می‌بندیم.
         ..writeln('ClientUseIPv4 1')
-        ..writeln('ClientUseIPv6 0')
-        ..writeln('UseBridges 1');
-      for (final b in bridges) {
-        rc.writeln('Bridge $b');
+        ..writeln('ClientUseIPv6 0');
+      if (bridges.isNotEmpty) {
+        rc
+          ..writeln('UseBridges 1')
+          ..writeln('UpdateBridgesFromAuthority 0')
+          ..writeln('AssumeReachable 1')
+          ..writeln('ClientTransportPlugin webtunnel exec $pt');
+        for (final b in bridges) {
+          rc.writeln('Bridge $b');
+        }
       }
-      rc.writeln('AvoidDiskWrites 1');
       final rcFile = File('${base.path}/torrc');
       await rcFile.writeAsString(rc.toString());
 
@@ -196,12 +225,37 @@ class TorEngine {
         onDone(false, 'Tor بسته شد (کد $code) • ${_tail()}');
       }));
 
-      bool ok;
-      try {
-        ok = await done.future.timeout(Duration(seconds: bootstrapSec));
-      } on TimeoutException {
+      // صبر تا bootstrap با تشخیص گیر کردن: اگر درصد پیشرفت برای ۵۰ ثانیه
+      // ثابت ماند (مثلاً گیر کردن روی ۲۵٪ با پل مرده — روی دستگاه دیده
+      // شد)، همین‌جا قطع می‌کنیم تا `start()` با پل‌های گروه دیگر تلاش کند
+      // به‌جای اینکه کل ۱۱۰ ثانیه را برای یک پل مرده بسوزاند.
+      bool ok = false;
+      final deadline = DateTime.now().add(Duration(seconds: bootstrapSec));
+      var lastPct = -1;
+      var lastProgress = DateTime.now();
+      while (DateTime.now().isBefore(deadline)) {
+        if (done.isCompleted) {
+          ok = await done.future;
+          break;
+        }
+        final pct = _bootstrappedPct();
+        if (pct != lastPct) {
+          lastPct = pct;
+          lastProgress = DateTime.now();
+        }
+        if (lastPct >= 0 &&
+            DateTime.now().difference(lastProgress).inSeconds >= 50) {
+          onDone(false,
+              'Tor روی $lastPct٪ گیر کرد (۵۰ ثانیه بدون پیشرفت) • ${_tail()}');
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+      if (!done.isCompleted && !ok) {
         onDone(false, 'تا $bootstrapSec ثانیه بالا نیامد • ${_tail()}');
         ok = false;
+      } else if (done.isCompleted) {
+        ok = await done.future;
       }
       if (!ok) {
         await stop();
@@ -214,6 +268,16 @@ class TorEngine {
       await stop();
       return false;
     }
+  }
+
+  /// آخرین درصد `Bootstrapped N%` در لاگ؛ -1 اگر هنوز چیزی نیامده.
+  static int _bootstrappedPct() {
+    var last = -1;
+    for (final line in _log) {
+      final m = RegExp(r'Bootstrapped (\d+)%').firstMatch(line);
+      if (m != null) last = int.tryParse(m.group(1) ?? '') ?? last;
+    }
+    return last;
   }
 
   static Future<void> stop() async {

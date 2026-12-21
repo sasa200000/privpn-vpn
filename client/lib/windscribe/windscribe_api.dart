@@ -76,23 +76,34 @@ class WindscribeNeed2fa implements Exception {
   String toString() => 'کد دو مرحله‌ای لازم است';
 }
 
-/// سرور کپچای تصویری (اسلایدر) می‌خواهد؛ کاربر باید تکه را تا جای خالی
-/// بکشد و بعد با همان [solution]/[trailX]/[trailY] دوباره وارد شد.
-/// (پاسخ AuthToken/login فیلد `captcha` دارد: background/slider به‌صورت
-/// base64 و `top` ارتفاع قرارگیری قطعه.)
+/// سرور کپچا می‌خواهد؛ کاربر باید جواب را وارد کند و بعد با همان
+/// [solution]/[trailX]/[trailY] دوباره وارد شد.
+///
+/// دو شکل دارد (همان تفکیکِ wsnet و MooshVpn):
+///  - متنی/ASCII: `captcha_type=ascii` می‌دهد و پاسخ را کاربر تایپ می‌کند
+///    (این مسیر رسمی و ساده‌تر است).
+///  - تصویری/اسلایدر: پاسخ AuthToken/login فیلد `background`/`slider`
+///    (base64) و `top` دارد و باید تکه تا جای خالی کشیده شود.
 class WindscribeNeedCaptcha implements Exception {
   const WindscribeNeedCaptcha({
     required this.secureToken,
     required this.secureTokenSig,
-    required this.backgroundB64,
-    required this.sliderB64,
-    required this.top,
+    this.asciiArt,
+    this.backgroundB64 = '',
+    this.sliderB64 = '',
+    this.top = 0,
   });
   final String secureToken;
   final String secureTokenSig;
+
+  /// متن کپچای ASCII (بعد از decode از base64)؛ null یعنی کپچا تصویری است.
+  final String? asciiArt;
   final String backgroundB64;
   final String sliderB64;
   final int top;
+
+  bool get isAscii => asciiArt != null && asciiArt!.trim().isNotEmpty;
+
   @override
   String toString() => 'کپچای امنیتی لازم است';
 }
@@ -468,8 +479,14 @@ class WindscribeApi {
     if (_secureToken.isNotEmpty && now - _secureTokAt < 10 * 60 * 1000) return;
     pendingCaptcha = null;
     try {
+      // captcha_type=ascii مثل MooshVpn/wsnet: کپچای متنی (قابل نمایش و
+      // تایپ توسط کاربر) به‌جای اسلایدر تصویری که داخل اپ حلش سخت است.
       final j = await _req('/AuthToken/login',
-          isLogin: true, extra: <String, String>{'username': user.trim()});
+          isLogin: true,
+          extra: <String, String>{
+            'username': user.trim(),
+            'captcha_type': 'ascii',
+          });
       final d = j['data'];
       final tok = d is Map ? '${d['token'] ?? ''}' : '';
       if (tok.isNotEmpty) {
@@ -480,10 +497,13 @@ class WindscribeApi {
         if (cap is Map) {
           final bg = '${cap['background'] ?? ''}';
           final sl = '${cap['slider'] ?? ''}';
-          if (bg.isNotEmpty && sl.isNotEmpty) {
+          final art = _decodeAsciiCaptcha('${cap['ascii_art'] ?? ''}');
+          // فقط وقتی واقعاً چیزی برای حل هست چلنج ثبت کن.
+          if ((art != null && art.trim().isNotEmpty) || bg.isNotEmpty) {
             pendingCaptcha = WindscribeNeedCaptcha(
               secureToken: tok,
               secureTokenSig: _secureTokenSig,
+              asciiArt: art,
               backgroundB64: bg,
               sliderB64: sl,
               top: (cap['top'] as num?)?.toInt() ?? 0,
@@ -493,6 +513,24 @@ class WindscribeApi {
       }
     } catch (_) {
       // بهترین تلاش؛ بدون توکن ادامه می‌دهیم
+    }
+  }
+
+  /// `ascii_art` به‌صورت base64 می‌آید (همان‌طور که Android-App
+  /// AccessibleCaptchaDialog با Base64.DEFAULT decode می‌کند). اگر decode
+  /// متنِ خوانا با newline بدهد همان را برمی‌گردانیم وگرنه null.
+  static String? _decodeAsciiCaptcha(String raw) {
+    final t = raw.trim();
+    if (t.isEmpty) return null;
+    try {
+      final decoded = utf8.decode(base64.decode(t.replaceAll(RegExp(r'\s'), '')));
+      final ok = decoded.isNotEmpty &&
+          decoded.contains('\n') &&
+          decoded.codeUnits.every((c) =>
+              c == 10 || c == 13 || c == 9 || (c >= 32 && c < 127) || c > 0x9f);
+      return ok ? decoded : t;
+    } catch (_) {
+      return t;
     }
   }
 
