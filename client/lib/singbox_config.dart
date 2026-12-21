@@ -187,6 +187,14 @@ SingboxLink? parseSingboxLink(String link) {
     if (priv.isEmpty || pub.isEmpty) return null;
     final warpPort = isWarp && port == 0 ? 2408 : port;
     final addr = (q['address'] ?? q['ip'] ?? (isWarp ? '172.16.0.2/32' : '10.0.0.2/32')).split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).map((e) => e.contains('/') ? e : (e.contains(':') ? '$e/128' : '$e/32')).toList();
+    // پشتهٔ endpoint در sing-box (gvisor) برای bind شدن به یک آدرس محلی IPv6
+    // هم نیاز دارد؛ وقتی فقط IPv4 داریم و allowed_ips شامل ::/0 است، اتصال
+    // با خطای `ep.Bind(...) = bad local address | missing IPv6 local` رد
+    // می‌شود و همهٔ کانفیگ‌های WireGuard/Proton/WARP پینگ‌شان -1 می‌شود
+    // (روی همین شبکه با کانفیگ واقعی WARP بازتولید و با افزودن یک ULA
+    // اصلاح شد). آدرس ULA فقط به‌عنوان آدرس محلی استفاده می‌شود و
+    // ترافیک را عوض نمی‌کند.
+    if (!addr.any((e) => e.contains(':'))) addr.add('fd00:59:9e::1/128');
     final reserved = (q['reserved'] ?? '').split(',').map((e) => int.tryParse(e.trim())).whereType<int>().toList();
     final amn = <String, dynamic>{};
     for (final k in ['jc', 'jmin', 'jmax', 's1', 's2', 'h1', 'h2', 'h3', 'h4']) {

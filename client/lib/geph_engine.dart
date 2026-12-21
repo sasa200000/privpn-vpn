@@ -136,7 +136,12 @@ class GephEngine {
     // (database.rs::resolve_db_path همان را مستقیم به SQLite می‌دهد)؛
     // پوشه دادن باعث می‌شد SQLite با «unable to open database» (کد 14)
     // بمیرد و موتور فوراً بسته شود.
-    final cache = '${base.path}/geph5.db';
+    //
+    // فایل باید **پایدار** بماند (به‌ازای هر حساب یکی، مثل cacheFile در
+    // MooshVpn): geph5 توکن اتصال/نتیجهٔ PoW امروز را داخل همان دیتابیس
+    // نگه می‌دارد؛ ساختن دیتابیس تازه در هر پینگ یعنی مذاکرهٔ کامل با
+    // بروکر برای هر تست (کند) و سوزاندن سهمیهٔ محدودِ روزانه.
+    final cache = await _persistentCache(secret);
     // اطمینان از قابل اجرا بودن باینری (روی بعضی دستگاهها extract بدون
     // بیت اجرا میشود)
     try {
@@ -412,6 +417,34 @@ class GephEngine {
   }
 
   // ------------------------------------------------------------ کانفیگ
+
+  /// مسیر پایدار دیتابیس Geph برای هر حساب: هش FNV-1a از secret تا نام فایل
+  /// بین اجراها ثابت بماند و خودِ secret هم در نام فایل لو نرود. فایل‌های
+  /// کهنه‌تر از ۳ روز پاک می‌شوند تا انباشته نشوند.
+  static Future<String> _persistentCache(String secret) async {
+    var h = 0x811c9dc5;
+    for (final c in secret.codeUnits) {
+      h ^= c;
+      h = (h * 0x01000193) & 0xffffffff;
+    }
+    final dir = Directory.systemTemp.path;
+    final file = '$dir/privpn_geph_${h.toRadixString(16)}.db';
+    try {
+      final cutoff = DateTime.now().subtract(const Duration(days: 3));
+      await for (final e in Directory(dir).list()) {
+        if (e is! File) continue;
+        final name = e.uri.pathSegments.isEmpty ? '' : e.uri.pathSegments.last;
+        if (!name.startsWith('privpn_geph_') || !name.endsWith('.db')) continue;
+        final st = await e.stat();
+        if (st.modified.isBefore(cutoff)) {
+          try {
+            await e.delete();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+    return file;
+  }
 
   static Map<String, dynamic> _config({
     required String secret,
