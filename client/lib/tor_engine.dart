@@ -51,18 +51,31 @@ class TorEngine {
   }
 
   /// پل‌های WebTunnel: لیست بهروزشده (کش/منبع) + تقسیم بر گروه کانفیگ.
-  static Future<List<String>> _bridges({int take = 8}) async {
+  static Future<List<String>> _bridges({int take = 8, bool retry = false}) async {
     final all = await TorBridges.load();
     if (all.isEmpty) {
       lastError = 'لیست پل‌های WebTunnel خالی است';
       return const <String>[];
     }
-    final chosen = TorBridges.forGroup(_group, take: take);
+    final chosen = retry
+        ? TorBridges.forGroup('$_group-retry', take: take)
+        : TorBridges.forGroup(_group, take: take);
     if (chosen.isEmpty) {
       lastError = 'لیست پل‌های WebTunnel خالی است';
       return const <String>[];
     }
-    return chosen;
+    // خطوط پل با آی‌پی placeholder نوشته می‌شوند (IPv6 از رنج RFC 3849 یا
+    // IPv4 ساختگی) و Tor آن را ترجیح می‌دهد و به آدرس ناموجود وصل می‌شود؛
+    // تنها آدرس واقعی، دامنهٔ url= است که webtunnel باید resolve کند.
+    // برای همین آی‌پی پل را با 1.1.1.1 جایگزین می‌کنیم تا Tor فقط از
+    // url= استفاده کند (ClientUseIPv4Only هم در torrc هست).
+    return [
+      for (final b in chosen)
+        b.replaceFirst(
+          RegExp(r'webtunnel\s+(\[[^\]]+\]|\S+):\d+'),
+          'webtunnel 1.1.1.1:443',
+        ),
+    ];
   }
 
   /// بالا آوردن Tor. اگر از قبل بالا باشد فوراً true برمی‌گرداند.
@@ -75,7 +88,15 @@ class TorEngine {
     final c = Completer<bool>();
     _starting = c;
     try {
-      final ok = await _startNow(onLog: onLog, bootstrapSec: bootstrapSec);
+      var ok = await _startNow(onLog: onLog, bootstrapSec: bootstrapSec);
+      if (!ok) {
+        // یک بار دیگر با گروه/پل‌های دیگر تلاش کن: اگر پل‌های این گروه
+        // مرده باشند، bootstrap تا سقف صبر می‌کند و همهٔ کانفیگ‌ها Timeout
+        // می‌شوند، در حالی که گروه‌های دیگر ممکن است سالم باشند.
+        _note('Tor: تلاش دوباره با پل‌های دیگر');
+        ok = await _startNow(
+            onLog: onLog, bootstrapSec: bootstrapSec, retryBridges: true);
+      }
       if (!c.isCompleted) c.complete(ok);
       return ok;
     } catch (e) {
@@ -87,7 +108,10 @@ class TorEngine {
     }
   }
 
-  static Future<bool> _startNow({void Function(String)? onLog, int bootstrapSec = 90}) async {
+  static Future<bool> _startNow(
+      {void Function(String)? onLog,
+      int bootstrapSec = 90,
+      bool retryBridges = false}) async {
     lastError = '';
     _log.clear();
 
@@ -108,7 +132,7 @@ class TorEngine {
       final dd = Directory('${base.path}/data');
       if (!dd.existsSync()) dd.createSync(recursive: true);
 
-      final bridges = await _bridges();
+      final bridges = await _bridges(retry: retryBridges);
       if (bridges.isEmpty) {
         lastError = 'لیست پل‌های WebTunnel خالی است';
         return false;

@@ -593,7 +593,14 @@ class ProtonApi {
       final pk = e.phys['X25519PublicKey'] as String?;
       if (pk == null || pk.isEmpty) continue;
       final name = 'Proton · ${e.ls['Name'] ?? ip}';
-      final link = 'proton://${keys.wgPriv}@$ip:51820'
+      // wgPriv با base64Url ساخته شده (حروف - و _). sing-box و WireGuard
+      // کلید را با base64 استاندارد (+ و /) می‌خوانند؛ لینک با -/_ رد
+      // می‌شود و هندشیک هرگز کامل نمی‌شود (روی دستگاه: همهٔ Protonها
+      // Timeout با لاگ خالی). در لینک نرمالش کن؛ کلید ذخیره‌شده دست نخورده
+      // می‌ماند چون رجیستر سرور با PEM انجام شده، نه با این رشته.
+      final privStd =
+          keys.wgPriv.replaceAll('-', '+').replaceAll('_', '/');
+      final link = 'proton://$privStd@$ip:51820'
           '?publickey=${Uri.encodeQueryComponent(pk)}'
           '&address=10.2.0.2/32'
           '#${Uri.encodeComponent(name)}';

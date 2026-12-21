@@ -177,10 +177,14 @@ SingboxLink? parseSingboxLink(String link) {
 
   if (scheme == 'wireguard' || scheme == 'wg' || scheme == 'awg' || scheme == 'amneziawg' || scheme == 'warp' || scheme == 'proton') {
     final isWarp = scheme == 'warp';
-    var pub = _pick(q, ['publickey', 'public_key', 'peer_public_key', 'pbk']).replaceAll(' ', '+');
+    // کلید خصوصی/عمومی ممکن است base64Url باشد (- و _ به‌جای + و /)؛
+    // sing-box فقط استاندارد را قبول می‌کند. هر دو را نرمال کن.
+    String stdB64(String s) => s.replaceAll(' ', '+').replaceAll('-', '+').replaceAll('_', '/');
+    final priv = stdB64(user);
+    var pub = stdB64(_pick(q, ['publickey', 'public_key', 'peer_public_key', 'pbk']));
     // WARP: کلید عمومی پیر پیش‌فرض کلودفلر و پورت 2408 اگر در لینک نیامده باشد
     if (pub.isEmpty && isWarp) pub = 'bmXOC+F1FxEMF7dy0kR59ru/dtpQH11E2QoxlOcYCU8=';
-    if (user.isEmpty || pub.isEmpty) return null;
+    if (priv.isEmpty || pub.isEmpty) return null;
     final warpPort = isWarp && port == 0 ? 2408 : port;
     final addr = (q['address'] ?? q['ip'] ?? (isWarp ? '172.16.0.2/32' : '10.0.0.2/32')).split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).map((e) => e.contains('/') ? e : (e.contains(':') ? '$e/128' : '$e/32')).toList();
     final reserved = (q['reserved'] ?? '').split(',').map((e) => int.tryParse(e.trim())).whereType<int>().toList();
@@ -190,13 +194,13 @@ SingboxLink? parseSingboxLink(String link) {
       if (v != null && v.isNotEmpty) amn[k] = int.tryParse(v) ?? v;
     }
     final isAmnezia = scheme == 'awg' || scheme == 'amneziawg' || amn.isNotEmpty;
-    final psk = _pick(q, ['presharedkey', 'pre_shared_key', 'psk']).replaceAll(' ', '+');
+    final psk = stdB64(_pick(q, ['presharedkey', 'pre_shared_key', 'psk']));
     final keep = int.tryParse(_pick(q, ['keepalive', 'persistent_keepalive'])) ?? 0;
     return SingboxLink(isAmnezia ? 'amneziawg' : 'wireguard', 'udp', name, true, {
       'type': 'wireguard',
       'tag': 'proxy',
       'address': addr,
-      'private_key': user,
+      'private_key': priv,
       'mtu': int.tryParse(q['mtu'] ?? '') ?? 1420,
       'peers': [
         {
