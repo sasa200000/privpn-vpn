@@ -2457,7 +2457,7 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
-  /// حذف همهٔ کانفیگ‌های ساخته‌شدهٔ یک موتور (`proton-` / `windscribe-`).
+  /// حذف همهٔ کانفیگ‌های ساخته‌شدهٔ یک موتور (`proton-` / `windscribe-` / `geph-`).
   Future<void> _purgeProvider(String prefix, String label) async {
     final p = P.of(context);
     final ok = await showDialog<bool>(
@@ -2918,6 +2918,16 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
                     style: FilledButton.styleFrom(backgroundColor: p.accent2, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                     icon: const Icon(Icons.shield_outlined, size: 18),
                     label: const Text('ساخت حساب رایگان / تنظیم Geph', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: () => _purgeProvider('geph-', 'Geph'),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Colors.redAccent),
+                    label: const Text('حذف همهٔ کانفیگ‌های ساخته‌شدهٔ Geph',
+                        style: TextStyle(color: Colors.redAccent, fontSize: 12.5)),
                   ),
                 ),
               ]),
