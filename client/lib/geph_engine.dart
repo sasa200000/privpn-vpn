@@ -132,8 +132,11 @@ class GephEngine {
     }
     final base = await Directory.systemTemp.createTemp('privpn_geph_');
     controlPath = '${base.path}/control.sock';
-    final cache = '${base.path}/cache';
-    await Directory(cache).create(recursive: true);
+    // `cache` در Configِ geph5 **مسیر فایل دیتابیس** است نه پوشه
+    // (database.rs::resolve_db_path همان را مستقیم به SQLite می‌دهد)؛
+    // پوشه دادن باعث می‌شد SQLite با «unable to open database» (کد 14)
+    // بمیرد و موتور فوراً بسته شود.
+    final cache = '${base.path}/geph5.db';
     // اطمینان از قابل اجرا بودن باینری (روی بعضی دستگاهها extract بدون
     // بیت اجرا میشود)
     try {

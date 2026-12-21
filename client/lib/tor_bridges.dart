@@ -263,6 +263,9 @@ class TorBridges {
     try {
       // موتور Tor فقط روی اندروید وجود دارد (libtor.so)؛ دسکتاپ کانفیگ مرده نمی‌خواهد.
       if (!Platform.isAndroid) return;
+      // کاربر همهٔ کانفیگ‌های Tor را حذف کرده و نمی‌خواهد خودسرانه برگردند؛
+      // با دکمهٔ «افزودن کانفیگها» دوباره ساخته می‌شوند (tor_off پاک می‌شود).
+      if (Store.getBool('tor_off', false)) return;
       final count = groupCount().clamp(1, groups.length);
       final want = <String>{
         for (final g in groups.take(count)) 'tor://${g.key}#${g.name}',

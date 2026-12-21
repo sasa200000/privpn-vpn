@@ -2368,6 +2368,8 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
   /// فهرست گروه‌ها و تعداد در `TorBridges.groups` / `TorBridges.groupCount()` است
   /// (پیشفرض ۶ گروه؛ ساخت خودکار هم بعد از نصب/به‌روزرسانی انجام می‌شود).
   Future<void> _addTor({bool refresh = false}) async {
+    // دکمهٔ «افزودن کانفیگها» یعنی کاربر Tor می‌خواهد؛ حذف دستی را لغو کن.
+    await Store.setBool('tor_off', false);
     await TorBridges.load(force: refresh);
     final count = TorBridges.groupCount().clamp(1, TorBridges.groups.length);
     final added = <String>[];
@@ -2488,6 +2490,42 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {});
     snack(context, n == 0 ? 'کانفیگی برای حذف نبود' : '$n کانفیگ $label حذف شد');
+  }
+
+  /// حذف همهٔ کانفیگ‌های Tor. `tor_off` می‌گذارد تا `ensureConfigs`
+  /// (که بعد از نصب/به‌روزرسانی خودش کانفیگ‌ها را می‌سازد) آنها را
+  /// برنگرداند؛ «افزودن کانفیگها» این پرچم را پاک می‌کند.
+  Future<void> _purgeTor() async {
+    final p = P.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('حذف کانفیگ‌های Tor',
+            style: TextStyle(color: p.text, fontSize: 16, fontWeight: FontWeight.bold)),
+        content: Text(
+            'همهٔ کانفیگ‌های Tor حذف شوند؟ با دکمهٔ «افزودن کانفیگها» دوباره ساخته می‌شوند.',
+            style: TextStyle(color: p.sub, fontSize: 13, height: 1.6)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('انصراف')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await Store.setBool('tor_off', true);
+    final n = await Store.removeByPrefix('custom-tor-');
+    if (!mounted) return;
+    setState(() {});
+    snack(context, n == 0 ? 'کانفیگی برای حذف نبود' : '$n کانفیگ Tor حذف شد');
   }
 
   // ------------------------------------------------- Windscribe (اکانت)
@@ -2664,6 +2702,16 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
                     child: const Text('تعداد / تازه کردن پلها', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
                   ))),
                 ]),
+                const SizedBox(height: 2),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: _purgeTor,
+                    icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Colors.redAccent),
+                    label: const Text('حذف همهٔ کانفیگ‌های Tor',
+                        style: TextStyle(color: Colors.redAccent, fontSize: 12.5)),
+                  ),
+                ),
               ]),
             ),
             // ---------- Proton VPN (اکانت + کانفیگ WireGuard) ----------

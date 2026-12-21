@@ -68,7 +68,8 @@ class TorEngine {
     // IPv4 ساختگی) و Tor آن را ترجیح می‌دهد و به آدرس ناموجود وصل می‌شود؛
     // تنها آدرس واقعی، دامنهٔ url= است که webtunnel باید resolve کند.
     // برای همین آی‌پی پل را با 1.1.1.1 جایگزین می‌کنیم تا Tor فقط از
-    // url= استفاده کند (ClientUseIPv4Only هم در torrc هست).
+    // url= استفاده کند (در torrc هم `ClientUseIPv4 1` / `ClientUseIPv6 0`
+    // هست؛ `ClientUseIPv4Only` در Tor 0.4.9 اصلاً وجود ندارد).
     return [
       for (final b in chosen)
         b.replaceFirst(
@@ -145,12 +146,13 @@ class TorEngine {
         ..writeln('Log notice stdout')
         ..writeln('ClientTransportPlugin webtunnel exec $pt')
         // پل‌های WebTunnel با placeholder آی‌پی (RFC 3849) نوشته می‌شوند و
-        // واقعی‌شان فقط در url= است. اگر Tor آی‌پی placeholder را (مثلاً
-        // IPv6) ترجیح دهد، به جای دامنهٔ url= به یک آدرس ناموجود وصل می‌شود
-        // و bootstrap گیر می‌کند — روی دستگاه دیده شد. ClientUseIPv4Only
-        // این کار را می‌کند که Tor فقط از IPv4 پل استفاده کند و webtunnel
-        // دامنهٔ url= را resolve کند.
-        ..writeln('ClientUseIPv4Only 1')
+        // واقعی‌شان فقط در url= است. آی‌پی پل قبلاً با 1.1.1.1 جایگزین شده
+        // تا Tor به آدرس ناموجود وصل نشود؛ اینجا فقط IPv4 را نگه می‌داریم.
+        // `ClientUseIPv4Only` در Tor 0.4.9 وجود ندارد و کل تور را با خطای
+        // «Unknown option» می‌کشت (روی دستگاه: بسته شد کد 1) — گزینه‌های
+        // معتبر `ClientUseIPv4` و `ClientUseIPv6` هستند.
+        ..writeln('ClientUseIPv4 1')
+        ..writeln('ClientUseIPv6 0')
         ..writeln('UseBridges 1');
       for (final b in bridges) {
         rc.writeln('Bridge $b');
