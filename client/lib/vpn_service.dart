@@ -1035,7 +1035,16 @@ class VpnService with WidgetsBindingObserver {
       return 'core_missing';
     }
     if (info.engine == 'geph') {
-      if (Platform.isAndroid) return _attemptGeph(cfg);
+      if (Platform.isAndroid) {
+        // secret داخل لینک است (geph://SECRET[@CC]#name)، نه داخل ردیف کانفیگ.
+        // قبلاً cfg['secret'] خوانده می‌شد که همیشه خالی بود → bad_link.
+        final patched = <String, dynamic>{
+          ...cfg,
+          'secret': '${info.outbound?['secret'] ?? ''}',
+          'exit_constraint': info.outbound?['exit_constraint'],
+        };
+        return _attemptGeph(patched);
+      }
       return 'core_missing';
     }
     if (info.engine != 'xray') {

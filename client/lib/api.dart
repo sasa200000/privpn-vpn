@@ -182,6 +182,12 @@ class Api {
   static String lastSyncError = '';
   static String _short(Object e) {
     final t = '$e'.replaceFirst('HttpException: ', '');
+    // ۴۰۲ سوپابیس یعنی سهمیهٔ egress پروژه تمام شده (نه اینکه شبکه خراب
+    // باشد)؛ این پیام را خوانا کن تا کاربر بداند مشکل از سرور است و
+    // کانفیگ‌های قبلی در اپ می‌مانند (با CF ادغام می‌شوند).
+    if (t.startsWith('402') || t.contains('exceed_egress_quota')) {
+      return '402 سوپابیس: سهمیهٔ خروجی پروژه تمام شده (egress) — کانفیگ‌های قبلی حفظ می‌شوند';
+    }
     return t.length > 120 ? t.substring(0, 120) : t;
   }
 

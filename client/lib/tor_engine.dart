@@ -120,6 +120,13 @@ class TorEngine {
         ..writeln('SocksPort 127.0.0.1:$port')
         ..writeln('Log notice stdout')
         ..writeln('ClientTransportPlugin webtunnel exec $pt')
+        // پل‌های WebTunnel با placeholder آی‌پی (RFC 3849) نوشته می‌شوند و
+        // واقعی‌شان فقط در url= است. اگر Tor آی‌پی placeholder را (مثلاً
+        // IPv6) ترجیح دهد، به جای دامنهٔ url= به یک آدرس ناموجود وصل می‌شود
+        // و bootstrap گیر می‌کند — روی دستگاه دیده شد. ClientUseIPv4Only
+        // این کار را می‌کند که Tor فقط از IPv4 پل استفاده کند و webtunnel
+        // دامنهٔ url= را resolve کند.
+        ..writeln('ClientUseIPv4Only 1')
         ..writeln('UseBridges 1');
       for (final b in bridges) {
         rc.writeln('Bridge $b');
