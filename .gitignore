@@ -24,3 +24,5 @@ node_modules/
 # خروجی tools/prepare_simulator.sh — هر بار از client/ کپی می‌شود
 simulator/lib/app/
 simulator/assets/
+# خروجی ابزار بررسی پینگ (client/tool/ping_config_check.dart)
+client/out/

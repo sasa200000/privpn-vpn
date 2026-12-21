@@ -564,6 +564,40 @@ jobs:
             gh release upload "$DRAFT_ID" out/* --repo "${{ github.repository }}" --clobber || true
           fi
 
+      # بیلدهای دسکتاپ قبلاً فقط به ریپوی خصوصی می‌رفتند و اپ (که فقط
+      # ریپوی عمومی privpn-updates را می‌خواند) هیچ‌وقت نسخهٔ جدید ویندوز/
+      # لینوکس/مک را نمی‌دید → بروزرسانی داخل اپ برای دسکتاپ کار نمی‌کرد.
+      - name: Publish desktop build to public update mirror (in-app updater)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_MIRROR_TOKEN }}
+          MIRROR_REPO: sasa200000/privpn-updates
+        run: |
+          set -uo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::UPDATE_MIRROR_TOKEN is not set; $MIRROR_REPO would never receive this desktop build"
+            exit 1
+          fi
+          TAG="v1.0.${{ github.run_number }}"
+          for attempt in 1 2 3; do
+            if gh release view "$TAG" --repo "$MIRROR_REPO" >/dev/null 2>&1; then break; fi
+            if gh release create "$TAG" --repo "$MIRROR_REPO" --title "Privpn VPN $TAG" --notes "Automatic build $TAG" --latest; then break; fi
+            echo "::warning::mirror publish attempt $attempt failed; retrying in 15s"
+            sleep 15
+          done
+          if ! gh release view "$TAG" --repo "$MIRROR_REPO" >/dev/null 2>&1; then
+            echo "::error::could not create $TAG on $MIRROR_REPO — UPDATE_MIRROR_TOKEN is likely expired or revoked"
+            exit 1
+          fi
+          shopt -s nullglob
+          FILES=(out/*)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "::error::no desktop artifacts found in out/"
+            exit 1
+          fi
+          gh release upload "$TAG" "${FILES[@]}" --repo "$MIRROR_REPO" --clobber
+          echo "Published $TAG desktop artifacts to $MIRROR_REPO"
+
   linux:
     if: ${{ inputs.linux && !inputs.simulator }}
     permissions:
@@ -666,6 +700,40 @@ jobs:
             echo "Draft release found (ID $DRAFT_ID), uploading assets directly..."
             gh release upload "$DRAFT_ID" out/* --repo "${{ github.repository }}" --clobber || true
           fi
+
+      # بیلدهای دسکتاپ قبلاً فقط به ریپوی خصوصی می‌رفتند و اپ (که فقط
+      # ریپوی عمومی privpn-updates را می‌خواند) هیچ‌وقت نسخهٔ جدید ویندوز/
+      # لینوکس/مک را نمی‌دید → بروزرسانی داخل اپ برای دسکتاپ کار نمی‌کرد.
+      - name: Publish desktop build to public update mirror (in-app updater)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_MIRROR_TOKEN }}
+          MIRROR_REPO: sasa200000/privpn-updates
+        run: |
+          set -uo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::UPDATE_MIRROR_TOKEN is not set; $MIRROR_REPO would never receive this desktop build"
+            exit 1
+          fi
+          TAG="v1.0.${{ github.run_number }}"
+          for attempt in 1 2 3; do
+            if gh release view "$TAG" --repo "$MIRROR_REPO" >/dev/null 2>&1; then break; fi
+            if gh release create "$TAG" --repo "$MIRROR_REPO" --title "Privpn VPN $TAG" --notes "Automatic build $TAG" --latest; then break; fi
+            echo "::warning::mirror publish attempt $attempt failed; retrying in 15s"
+            sleep 15
+          done
+          if ! gh release view "$TAG" --repo "$MIRROR_REPO" >/dev/null 2>&1; then
+            echo "::error::could not create $TAG on $MIRROR_REPO — UPDATE_MIRROR_TOKEN is likely expired or revoked"
+            exit 1
+          fi
+          shopt -s nullglob
+          FILES=(out/*)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "::error::no desktop artifacts found in out/"
+            exit 1
+          fi
+          gh release upload "$TAG" "${FILES[@]}" --repo "$MIRROR_REPO" --clobber
+          echo "Published $TAG desktop artifacts to $MIRROR_REPO"
 
   linux_arm64:
     if: ${{ inputs.linux && inputs.linux_arm64 && !inputs.simulator }}
@@ -770,6 +838,40 @@ jobs:
             echo "Draft release found (ID $DRAFT_ID), uploading assets directly..."
             gh release upload "$DRAFT_ID" out/* --repo "${{ github.repository }}" --clobber || true
           fi
+
+      # بیلدهای دسکتاپ قبلاً فقط به ریپوی خصوصی می‌رفتند و اپ (که فقط
+      # ریپوی عمومی privpn-updates را می‌خواند) هیچ‌وقت نسخهٔ جدید ویندوز/
+      # لینوکس/مک را نمی‌دید → بروزرسانی داخل اپ برای دسکتاپ کار نمی‌کرد.
+      - name: Publish desktop build to public update mirror (in-app updater)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_MIRROR_TOKEN }}
+          MIRROR_REPO: sasa200000/privpn-updates
+        run: |
+          set -uo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::UPDATE_MIRROR_TOKEN is not set; $MIRROR_REPO would never receive this desktop build"
+            exit 1
+          fi
+          TAG="v1.0.${{ github.run_number }}"
+          for attempt in 1 2 3; do
+            if gh release view "$TAG" --repo "$MIRROR_REPO" >/dev/null 2>&1; then break; fi
+            if gh release create "$TAG" --repo "$MIRROR_REPO" --title "Privpn VPN $TAG" --notes "Automatic build $TAG" --latest; then break; fi
+            echo "::warning::mirror publish attempt $attempt failed; retrying in 15s"
+            sleep 15
+          done
+          if ! gh release view "$TAG" --repo "$MIRROR_REPO" >/dev/null 2>&1; then
+            echo "::error::could not create $TAG on $MIRROR_REPO — UPDATE_MIRROR_TOKEN is likely expired or revoked"
+            exit 1
+          fi
+          shopt -s nullglob
+          FILES=(out/*)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "::error::no desktop artifacts found in out/"
+            exit 1
+          fi
+          gh release upload "$TAG" "${FILES[@]}" --repo "$MIRROR_REPO" --clobber
+          echo "Published $TAG desktop artifacts to $MIRROR_REPO"
 
   macos:
     if: ${{ inputs.macos && !inputs.simulator }}
@@ -890,3 +992,37 @@ jobs:
             echo "Draft release found (ID $DRAFT_ID), uploading assets directly..."
             gh release upload "$DRAFT_ID" out/* --repo "${{ github.repository }}" --clobber || true
           fi
+
+      # بیلدهای دسکتاپ قبلاً فقط به ریپوی خصوصی می‌رفتند و اپ (که فقط
+      # ریپوی عمومی privpn-updates را می‌خواند) هیچ‌وقت نسخهٔ جدید ویندوز/
+      # لینوکس/مک را نمی‌دید → بروزرسانی داخل اپ برای دسکتاپ کار نمی‌کرد.
+      - name: Publish desktop build to public update mirror (in-app updater)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_MIRROR_TOKEN }}
+          MIRROR_REPO: sasa200000/privpn-updates
+        run: |
+          set -uo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::UPDATE_MIRROR_TOKEN is not set; $MIRROR_REPO would never receive this desktop build"
+            exit 1
+          fi
+          TAG="v1.0.${{ github.run_number }}"
+          for attempt in 1 2 3; do
+            if gh release view "$TAG" --repo "$MIRROR_REPO" >/dev/null 2>&1; then break; fi
+            if gh release create "$TAG" --repo "$MIRROR_REPO" --title "Privpn VPN $TAG" --notes "Automatic build $TAG" --latest; then break; fi
+            echo "::warning::mirror publish attempt $attempt failed; retrying in 15s"
+            sleep 15
+          done
+          if ! gh release view "$TAG" --repo "$MIRROR_REPO" >/dev/null 2>&1; then
+            echo "::error::could not create $TAG on $MIRROR_REPO — UPDATE_MIRROR_TOKEN is likely expired or revoked"
+            exit 1
+          fi
+          shopt -s nullglob
+          FILES=(out/*)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "::error::no desktop artifacts found in out/"
+            exit 1
+          fi
+          gh release upload "$TAG" "${FILES[@]}" --repo "$MIRROR_REPO" --clobber
+          echo "Published $TAG desktop artifacts to $MIRROR_REPO"

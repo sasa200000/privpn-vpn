@@ -254,18 +254,29 @@ class TorBridges {
     return out.take(take).toList();
   }
 
-  /// ساخت خودکار کانفیگ‌های Tor: یک‌بار بعد از نصب/به‌روزرسانی اجرا می‌شود
-  /// تا کاربر چند کانفیگ (پیش‌فرض ۶) داشته باشد، نه فقط یکی.
+  /// ساخت/هماهنگ‌سازی کانفیگ‌های Tor بعد از نصب یا تغییر تعداد.
+  /// قبلاً فقط یک‌بار اجرا می‌شد (`tor_seeded`) و با تعداد ثبت‌شدهٔ همان
+  /// لحظه؛ بنابراین عوض کردن ۶ ← ۲۰ هیچ کانفیگی نمی‌ساخت. حالا همیشه
+  /// تا `groupCount()` کانفیگ می‌سازد و گروه‌های اضافی خودش را حذف می‌کند.
   /// کانفیگ تکیِ نسخه‌های قدیمی (`tor://webtunnel#...`) هم حذف می‌شود.
   static Future<void> ensureConfigs() async {
     try {
       // موتور Tor فقط روی اندروید وجود دارد (libtor.so)؛ دسکتاپ کانفیگ مرده نمی‌خواهد.
       if (!Platform.isAndroid) return;
-      if (Store.getBool('tor_seeded', false)) return;
-      final count = groupCount();
+      final count = groupCount().clamp(1, groups.length);
+      final want = <String>{
+        for (final g in groups.take(count)) 'tor://${g.key}#${g.name}',
+      };
       for (final c in List<Map<String, dynamic>>.from(Store.customConfigs)) {
-        if ('${c['link']}' == 'tor://webtunnel#Tor + WebTunnel') {
-          await Store.removeCustom('${c['id']}');
+        final id = '${c['id']}';
+        final link = '${c['link']}';
+        // تکیِ قدیمی یا گروهی که دیگر در تعداد انتخابی نیست
+        if (link == 'tor://webtunnel#Tor + WebTunnel') {
+          await Store.removeCustom(id);
+        } else if (id.startsWith('custom-tor-') &&
+            link.startsWith('tor://') &&
+            !want.contains(link)) {
+          await Store.removeCustom(id);
         }
       }
       for (final g in groups.take(count)) {

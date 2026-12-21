@@ -186,6 +186,7 @@ class WindscribeApi {
   }
 
   static const _kRateUntil = 'ws_rate_until';
+  static const _kCfgAt = 'ws_cfg_at';
 
   /// ورود بیصدا هنگام باز شدن اپ. بعد از 707 «Rate limited» سرور Windscribe
   /// چند دقیقه هر تلاشی (حتی با توکن درست) را دوباره 707 میزند و شکستِ
@@ -206,14 +207,47 @@ class WindscribeApi {
     return left > 0 ? '$left دقیقه' : 'چند دقیقه';
   }
 
+  /// تعداد کانفیگ‌های Windscribe که الان داخل اپ هستند.
+  static int configOnDisk() {
+    var n = 0;
+    for (final c in Store.customConfigs) {
+      if ('${c['id']}'.startsWith('windscribe-')) n++;
+    }
+    return n;
+  }
+
+  /// حداقل ۳۰ دقیقه بین دو تازه‌سازی خودکار فاصله بیفتد (جلوگیری از
+  /// درخواست‌های پشت‌سرِ هم که سرور Windscribe را محدودیت می‌زند).
+  static bool _canRefreshConfigs() =>
+      DateTime.now().millisecondsSinceEpoch - Store.getInt(_kCfgAt, 0) >
+      30 * 60 * 1000;
+
+  static Future<void> _noteConfigRefresh() =>
+      Store.setInt(_kCfgAt, DateTime.now().millisecondsSinceEpoch);
+
   /// ورود بیصدا هنگام باز شدن برنامه؛ تعداد کانفیگهای ساختهشده را
   /// برمیگرداند و null یعنی کاری انجام نشد.
   static Future<int?> autoLogin() async {
     if (!autoLoginOn || !hasSavedLogin || rateLimited) return null;
-    if (session != null) return null;
+    if (session != null) {
+      // نشست سالم ولی کانفیگ‌ها کمتر از تعداد انتخابی (مثلاً ورودِ قبلی
+      // وسطِ کار قطع شده) → همین حالا بی‌صدا تازه شوند. قبلاً همینجا
+      // return null می‌شد و کانفیگ‌ها هیچ‌وقت خودکار ساخته نمی‌شدند.
+      if (configOnDisk() >= configCount || !_canRefreshConfigs()) return null;
+      try {
+        return await fetchConfigs();
+      } catch (_) {
+        return null;
+      }
+    }
     try {
       await login(savedUser, Store.getStr(_kAutoPass));
     } on WindscribeNeed2fa {
+      return null;
+    } on WindscribeException catch (e) {
+      // رمز/ایمیل دیگر قبول نمی‌شود: اطلاعات ذخیره‌شده را پاک کن تا هر بار
+      // باز شدن اپ یک تلاش ورودِ بیهوده نسوزاند و محدودیت 707 نگیرد.
+      if (e.code == 702) await forgetLogin();
       return null;
     } catch (_) {
       return null;
@@ -327,10 +361,15 @@ class WindscribeApi {
             final text = await resp.transform(utf8.decoder).join();
             Map<String, dynamic> j;
             try {
-              j = jsonDecode(text) as Map<String, dynamic>;
+              final v = jsonDecode(text);
+              if (v is! Map<String, dynamic>) throw const FormatException();
+              j = v;
             } catch (_) {
-              throw WindscribeException(
-                  resp.statusCode, 'پاسخ نامعتبر از سرور Windscribe');
+              // پاسخِ غیر JSON یعنی فایروال/صفحهٔ مسدودکننده وسط راه آمده؛
+              // این یک خطای «مسیر» است نه خطای API، پس باید میزبان بعدی و
+              // بعد Tor/پروکسی امتحان شود — نه اینکه کل ورود قرمز شود.
+              throw _RouteFail(
+                  'پاسخ نامعتبر از Windscribe (صفحهٔ مسدودکننده یا ناقص) — ادامهٔ تلاش از مسیر دیگر');
             }
 
             if (!assets) {
@@ -348,7 +387,13 @@ class WindscribeApi {
                   resp.statusCode, 'پاسخ نامعتبر از سرور Windscribe');
             }
             return j;
+          } on _RouteFail catch (e) {
+            // مسیر بسته/صفحهٔ مسدود → میزبان یا مسیر بعدی
+            conn = NetError(e.message);
           } on WindscribeException {
+            // خطای واقعی API (رمز اشتباه، محدودیت، …) — مرحلهٔ کاریِ باقی‌مانده
+            // باید پاک شود وگرنه پیام «در حال دریافت…» بعد از خطا روی صفحه می‌ماند.
+            stage.value = '';
             rethrow;
           } on TimeoutException {
             conn = NetError('پاسخی از Windscribe نرسید — اتصال یا پروکسی را بررسی کنید');
@@ -594,8 +639,14 @@ class WindscribeApi {
     final groups = await _groups();
     final keys = await _keys();
 
-    // پس از یک درخواست، PresharedKey مشترک همهٔ سرورها
-    final psk = await _initPsk(s, keys.pub);
+    // پس از یک درخواست، PresharedKey مشترک همهٔ سرورها (بهترین تلاش:
+    // نبودنِ PSK فقط کیفیت رمزنگاری را پایین می‌آورد، نه ساخت کانفیگ را.)
+    var psk = '';
+    try {
+      psk = await _initPsk(s, keys.pub);
+    } catch (_) {
+      psk = '';
+    }
 
     // اولویت با کشورهای متنوع، بعد بقیه (تا به تعداد برسیم)
     final picked = <({String name, String country, String code, String host, String pub})>[];
@@ -648,6 +699,7 @@ class WindscribeApi {
       throw const WindscribeException(
           0, 'هیچ سروری کلید WireGuard نساخت — دوباره تلاش کنید');
     }
+    await _noteConfigRefresh();
     return n;
   }
 
@@ -687,4 +739,13 @@ class WindscribeApi {
 class NetError {
   NetError(this.message);
   final String message;
+}
+
+/// پاسخی که JSON نیست (صفحهٔ مسدودکننده/فایروال)؛ به‌جای خطای API باعث
+/// امتحان میزبان یا مسیر بعدی (پروکسی/Tor) می‌شود.
+class _RouteFail implements Exception {
+  const _RouteFail(this.message);
+  final String message;
+  @override
+  String toString() => message;
 }

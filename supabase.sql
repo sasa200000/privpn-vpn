@@ -1633,15 +1633,16 @@ notify pgrst, 'reload schema';
 select * from public.privpn_health();
 
 -- =====================================================================
--- 14) موتور: ProtonVPN (رایگان — بدون پریمیوم) + حذف موتور Cloudflare WARP
+-- 14) موتورها: ProtonVPN و Cloudflare WARP (رایگان — بدون پریمیوم)
 --     اجرا: یک‌بار در Supabase › SQL Editor (idempotent، چند بار امن است)
---     فرمت لینک:  proton://PRIVATEKEY@HOST:PORT?publickey=PEER#name
---     (موتور warp از اپ حذف شد؛ ردیف آن از دیتابیس هم پاک می‌شود)
+--     فرمت لینک:  warp://PRIVATEKEY@engage.cloudflareclient.com:2408#name
+--                 proton://PRIVATEKEY@HOST:PORT?publickey=PEER#name
+--     (ردیف warp قبلاً حذف می‌شد؛ بدون آن کانفیگ‌های warp:// هیچ موتوری
+--      پیدا نمی‌کنند و پینگ/اتصال‌شان همیشه timeout می‌شود. برگردانده شد.)
 -- =====================================================================
-delete from public.cores where id = 'warp';
-
 insert into public.cores (id, name, kind, schemes, version, note, sort_order) values
-  ('proton', 'ProtonVPN', 'singbox', 'proton', 'latest', 'ProtonVPN روی WireGuard (با کانفیگ اکانت Proton)', 90)
+  ('warp',   'Cloudflare WARP', 'singbox', 'warp',   'latest', 'Cloudflare WARP روی WireGuard', 80),
+  ('proton', 'ProtonVPN',       'singbox', 'proton', 'latest', 'ProtonVPN روی WireGuard (با کانفیگ اکانت Proton)', 90)
 on conflict (id) do update set
   name = excluded.name, kind = excluded.kind, schemes = excluded.schemes, note = excluded.note;
 

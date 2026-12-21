@@ -1,33 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../net_route.dart';
 import 'windscribe_api.dart';
-
-/// باز کردن صفحهٔ ثبت‌نام Windscribe در مرورگرِ خارجی (مثل ثبت‌نام Proton).
-/// true یعنی مرورگر واقعاً باز شد.
-Future<bool> startWindscribeSignUp(BuildContext context) async {
-  final uri = Uri.parse('https://windscribe.com/signup');
-  var ok = false;
-  try {
-    ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-  } catch (_) {
-    ok = false;
-  }
-  if (!ok && context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-          content: Text('لینک ثبت‌نام باز نشد: windscribe.com/signup')),
-    );
-  }
-  return ok;
-}
+import 'windscribe_signup_page.dart';
 
 /// ورود به حساب Windscribe و دریافت خودکار کانفیگ‌های WireGuard.
 ///
-/// با برگشتن از صفحهٔ ثبت‌نام در مرورگر، همین صفحه باز می‌ماند؛ کافی است
-/// یک‌بار ایمیل و رمز را وارد کنی تا «ورود خودکار» در دفعات بعد خودش
-/// وارد شود و کانفیگ‌ها را بسازد.
+/// «ثبت‌نام رایگان» صفحهٔ ثبت‌نام را داخل خودِ اپ باز می‌کند تا ایمیل/رمزی
+/// که کاربر تایپ می‌کند ذخیره شود و ورود (و ساخت کانفیگ) خودکار انجام شود؛
+/// اگر WebView در دسترس نباشد در مرورگر سیستم باز می‌شود.
 class WindscribeLoginPage extends StatefulWidget {
   const WindscribeLoginPage({super.key, this.onOpenProxy});
 
@@ -47,6 +28,7 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
   bool _busy = false;
   bool _auto = false;
   bool _netFail = false;
+  bool _rateFail = false;
   String? _error;
 
   @override
@@ -74,10 +56,16 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
     if (state == AppLifecycleState.resumed && mounted) setState(() {});
   }
 
-  Future<void> _submit() async {
-    if (WindscribeApi.rateLimited) {
-      setState(() => _error =
-          'Windscribe محدودیت زد؛ صبر کن تا کولداون تمام شود و دوباره بزن');
+  Future<void> _submit({bool viaOtherIp = false}) async {
+    if (WindscribeApi.rateLimited && !viaOtherIp) {
+      // محدودیت سرور با آیپی فعلی است؛ به‌جای قفلِ کامل، راه‌های دور زدن
+      // (Tor / پروکسی = آیپی دیگر) را هم نشان بده تا کاربر بتواند همین حالا ادامه دهد.
+      setState(() {
+        _rateFail = true;
+        _netFail = false;
+        _error =
+            'Windscribe چند دقیقه روی این آیپی محدودیت زد؛ با Tor یا پروکسی (آیپی دیگر) دوباره تلاش کن یا صبر کن تا کولداون تمام شود';
+      });
       return;
     }
     if (_user.text.trim().isEmpty || _pass.text.isEmpty) {
@@ -88,13 +76,18 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
       _busy = true;
       _error = null;
       _netFail = false;
+      _rateFail = false;
     });
     try {
-      await WindscribeApi.login(
-        _user.text,
-        _pass.text,
-        totp: _need2fa ? _totp.text : null,
-      );
+      // اگر نشست از تلاش قبلی مانده باشد فقط کانفیگ‌ها را بگیر؛ دوباره زدنِ
+      // /Session هدر دادنِ سهمیهٔ ورود است و سریعاً به 707 (محدودیت) می‌رسد.
+      if (WindscribeApi.session == null) {
+        await WindscribeApi.login(
+          _user.text,
+          _pass.text,
+          totp: _need2fa ? _totp.text : null,
+        );
+      }
       if (_auto) {
         await WindscribeApi.saveLogin(_user.text, _pass.text);
       } else {
@@ -113,6 +106,7 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
         _busy = false;
         _error = e.message;
         _netFail = e.code == -1;
+        _rateFail = e.code == 707;
       });
     } catch (e) {
       setState(() {
@@ -137,11 +131,16 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
       });
       return;
     }
-    await _submit();
+    // Tor یک آیپی دیگر است؛ محدودیتِ آیپی قبلی دیگر صادق نیست.
+    await _submit(viaOtherIp: true);
   }
 
   Future<void> _signup() async {
-    await startWindscribeSignUp(context);
+    // ثبت‌نام داخل اپ است؛ اگر ورود خودکار و ساخت کانفیگ انجام شد، همین
+    // صفحه را با تعداد کانفیگ‌ها ببند تا پیام «N کانفیگ اضافه شد» نمایش داده شود.
+    final n = await startWindscribeSignUp(context);
+    if (!mounted) return;
+    if (n != null) Navigator.pop(context, n);
   }
 
   InputDecoration _field(String label, IconData icon) => InputDecoration(
@@ -264,7 +263,7 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
                               ),
                             ),
                     ),
-                    if (_netFail && !_busy) ...[
+                    if ((_netFail || _rateFail) && !_busy) ...[
                       const SizedBox(height: 12),
                       Container(
                         padding: const EdgeInsets.all(12),
@@ -276,10 +275,13 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'اتصال مستقیم به Windscribe در این شبکه بسته است. '
-                              'یکی از این دو مسیر را امتحان کن:',
-                              style: TextStyle(
+                            Text(
+                              _rateFail
+                                  ? 'ورود به Windscribe روی این آیپی محدود شد. '
+                                      'Tor یا پروکسی یعنی آیپی دیگر؛ با آن دوباره تلاش کن:'
+                                  : 'اتصال مستقیم به Windscribe در این شبکه بسته است. '
+                                      'یکی از این دو مسیر را امتحان کن:',
+                              style: const TextStyle(
                                   color: Color(0xFFBBF7D0),
                                   fontSize: 12.5,
                                   height: 1.6),
@@ -309,7 +311,15 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: OutlinedButton.icon(
-                                    onPressed: () => widget.onOpenProxy!(),
+                                    onPressed: () async {
+                                      await widget.onOpenProxy!();
+                                      // اگر پروکسی بالادستی تنظیم شده باشد، آیپی
+                                      // عوض می‌شود پس محدودیت قبلی را نادیده بگیر.
+                                      if (NetRoute.upstreamRaw().isNotEmpty &&
+                                          mounted) {
+                                        await _submit(viaOtherIp: true);
+                                      }
+                                    },
                                     style: OutlinedButton.styleFrom(
                                       foregroundColor: const Color(0xFF86EFAC),
                                       side: const BorderSide(

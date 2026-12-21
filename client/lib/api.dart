@@ -186,7 +186,11 @@ class Api {
   }
 
   static Future<List<Map<String, dynamic>>> _fetchServerConfigs({int timeout = 15}) async {
-    // ۱) پشتیبان Cloudflare (ورکر عمومی‌خوان) — اگر آدرس ساخته/تنظیم شده باشد
+    // ۱) Cloudflare (ورکر عمومی‌خوان) — سریع، ولی دیگر «مطلق» نیست.
+    //    دکمهٔ انتشار از اپ حذف شده، پس ممکن است لیست KV کهنه بماند و
+    //    کانفیگ‌های تازهٔ ادمین را پنهان کند (کاربر فقط همان چند تا را می‌دید).
+    //    برای همین اینجا فقط «منبع اول» است و با Supabase ادغام می‌شود.
+    List<Map<String, dynamic>>? cfOut;
     final cf = Store.cfConfigUrl;
     if (cf.isNotEmpty) {
       try {
@@ -195,16 +199,14 @@ class Api {
           for (final e in rows) _cfg(e)
         ].where((e) => !'${e['id']}'.startsWith('default-')).toList();
         // لیستِ خالی یعنی هنوز چیزی منتشر نشده (مثلاً «انتشار: (0)»).
-        // در این حالت نباید کانفیگ‌های محلی/ادمین با یک آرایهٔ خالی پاک شوند؛
-        // به منبع بعدی می‌رویم و کانفیگ‌ها دست‌نخورده می‌مانند.
-        if (out.isNotEmpty) {
-          lastSyncError = '';
-          return out;
-        }
+        // در این حالت نباید کانفیگ‌های محلی/ادمین با یک آرایهٔ خالی پاک شوند.
+        cfOut = out.isEmpty ? null : out;
       } catch (_) {
-        // به Supabase (پشتیبان) می‌رویم
+        cfOut = null; // شبکه بسته یا ورکر inactive → فقط Supabase
       }
     }
+
+    // ۲) Supabase — منبع تازهٔ ادمین (کانفیگ تازه، حذف‌شده و ...)
     dynamic r;
     try {
       r = await _sb('GET', _cols, timeout: timeout);
@@ -212,12 +214,31 @@ class Api {
       try {
         r = await _sb('POST', 'rpc/get_public_configs', body: {}, timeout: timeout);
       } catch (e2) {
+        // Supabase در دسترس نیست؛ اگر Cloudflare جواب داده باشد همان را
+        // نگه می‌داریم تا همگامی به‌خاطر یک منبع قطع کل کانفیگ‌ها نیفتد.
+        if (cfOut != null && cfOut.isNotEmpty) {
+          lastSyncError = '';
+          return cfOut;
+        }
         lastSyncError = _short(e1);
         rethrow;
       }
     }
     lastSyncError = '';
-    return (r as List).map((e) => _cfg(e as Map)).where((e) => !'${e['id']}'.startsWith('default-')).toList();
+    final sbOut = (r as List)
+        .map((e) => _cfg(e as Map))
+        .where((e) => !'${e['id']}'.startsWith('default-'))
+        .toList();
+    if (cfOut == null || cfOut.isEmpty) return sbOut;
+    // ادغام: تازه‌ها (Supabase) اولویت دارند؛ بعد مواردی که فقط در CF هستند
+    // تا لیستِ کهنهٔ KV کانفیگِ بیشتری را از دست ندهد.
+    final byId = <String, Map<String, dynamic>>{
+      for (final e in sbOut) '${e['id']}': e,
+    };
+    for (final e in cfOut) {
+      byId.putIfAbsent('${e['id']}', () => e);
+    }
+    return byId.values.toList();
   }
 
   // بررسی بی‌صدا و سریع؛ حذف/تغییر کانفیگ از اپ ادمین بلافاصله روی همه‌ی کاربران اعمال می‌شود

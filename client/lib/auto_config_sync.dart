@@ -1,15 +1,14 @@
 import 'dart:async';
 
 import 'api.dart';
-import 'cf_config.dart';
 import 'store.dart';
 
 /// گرفتن خودکار لیست سرورها بدون توکن و بدون دخالت کاربر.
 ///
 /// جریان:
-///  ۱) اگر آدرس ورکر کلودفلر ذخیره است، لیست را از همان ورکر عمومی میخواند.
-///  ۲) اگر لیست خالی است یا آدرسی ذخیره نشده، از Supabase (پشتیبان دوم)
-///     میخواند.
+///  ۱) لیست از Api.fetchPublicConfigs میآید که هم ورکر کلودفلر و هم Supabase
+///     را میخواند و با هم ادغام میکند (پس لیست کهنهٔ ورکر کانفیگ تازهٔ ادمین
+///     را پنهان نمیکند).
 ///  ۳) بعد از لاگین موفق پروتون/وینداسکراب هم دوباره چک میکند تا کانفیگهای
 ///     مربوط به اکانت تازه واردشده فوراً ظاهر شوند.
 ///
@@ -28,26 +27,20 @@ class AutoConfigSync {
     Timer.periodic(const Duration(minutes: 5), (_) => unawaited(run()));
   }
 
-  /// خواندن لیست (ورکر → Supabase). خطاها یا لیست خالیbra
-  /// چیزی را پاک نمیکنند.
+  /// خواندن لیست (ورکر → Supabase، هر دو با هم ادغام می‌شوند). خطاها یا لیست
+  /// خالی چیزی را پاک نمیکنند.
   static Future<void> run() async {
     if (_running) return;
     _running = true;
     try {
       List<Map<String, dynamic>> rows = const <Map<String, dynamic>>[];
-      final url = Store.cfConfigUrl;
-      if (url.isNotEmpty) {
-        try {
-          rows = await CfConfig.fetchList(url, timeout: 10);
-        } catch (_) {
-          // شبکه بسته یا ورکر inactive → منبع بعدی
-        }
-      }
-      if (rows.isEmpty) {
-        // Supabase (منبع دوم) — دقیقاً همان خواندنی که Api.sync انجام میدهد
-        try {
-          rows = await Api.fetchPublicConfigs();
-        } catch (_) {}
+      // منبع واحد: خودِ Api لیست Cloudflare و Supabase را با هم ادغام میکند.
+      // (قبلاً اینجا فقط CF خوانده میشد و چون دکمهٔ انتشار حذف شده بود،
+      //  کانفیگ‌های تازهٔ ادمین هرگز به اپ نمی‌رسید.)
+      try {
+        rows = await Api.fetchPublicConfigs();
+      } catch (_) {
+        // هر دو منبع در دسترس نیستند؛ کانفیگ‌های قبلی دست‌نخورده می‌مانند
       }
       if (rows.isEmpty) return;
 
@@ -56,7 +49,8 @@ class AutoConfigSync {
           .map((r) => <String, dynamic>{
                 'id': '${r['id']}',
                 'name': '${r['name'] ?? ''}',
-                'quotaGb': r['quota_gb'] ?? 0,
+                // Api._cfg کلید «quotaGb» میدهد؛ حالت خام ورکر «quota_gb» دارد
+                'quotaGb': r['quotaGb'] ?? r['quota_gb'] ?? 0,
                 'expires': '${r['expires'] ?? ''}',
                 'link': '${r['link']}',
                 'protocol': '${r['protocol'] ?? ''}',

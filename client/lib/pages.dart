@@ -22,6 +22,7 @@ import 'proton/proton_api.dart';
 import 'proton/proton_login_page.dart';
 import 'windscribe/windscribe_api.dart';
 import 'windscribe/windscribe_login_page.dart';
+import 'windscribe/windscribe_signup_page.dart';
 import 'geo_atlas.dart';
 import 'fx_backdrop.dart';
 import 'light_dance.dart';
@@ -2356,6 +2357,22 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
     await TorBridges.load(force: refresh);
     final count = TorBridges.groupCount().clamp(1, TorBridges.groups.length);
     final added = <String>[];
+    // تعداد انتخابی باید همیشه اعمال شود: کم شدن ۲۰ ← ۶ گروههای اضافی را
+    // حذف میکند و زیاد شدن ۶ ← ۲۰ گروههای جدید را میسازد (قبلاً فقط «اضافه»
+    // میشد و کاربر هیچوقت از ۶ کانفیگ بیشتر نمیدید).
+    final want = <String>{
+      for (final g in TorBridges.groups.take(count)) 'tor://${g.key}#${g.name}',
+    };
+    var removed = 0;
+    for (final c in List<Map<String, dynamic>>.from(Store.customConfigs)) {
+      final id = '${c['id']}';
+      final link = '${c['link']}';
+      if (!id.startsWith('custom-tor-')) continue;
+      if (link.startsWith('tor://') && !want.contains(link)) {
+        await Store.removeCustom(id);
+        removed++;
+      }
+    }
     for (final g in TorBridges.groups.take(count)) {
       final link = 'tor://${g.key}#${g.name}';
       if (Store.customConfigs.any((e) => '${e['link']}' == link)) continue;
@@ -2373,9 +2390,13 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
       added.add(g.name);
     }
     if (mounted) {
+      final tail = [
+        if (added.isNotEmpty) '${added.length} کانفیگ اضافه شد',
+        if (removed > 0) '$removed کانفیگ اضافی حذف شد',
+      ].join(' • ');
       snack(context, refresh
-          ? 'پلها تازه شدند (${TorBridges.lastCount} پل) • ${added.isEmpty ? 'همه گروهها از قبل بودند' : '${added.length} گروه اضافه شد'}'
-          : added.isEmpty ? 'کانفیگهای Tor از قبل اضافه شدهاند' : '${added.length} کانفیگ Tor اضافه شد');
+          ? 'پلها تازه شدند (${TorBridges.lastCount} پل) • ${tail.isEmpty ? 'تعداد کانفیگها به $count رسید' : tail}'
+          : tail.isEmpty ? 'کانفیگهای Tor با تعداد $count درست است' : 'تعداد $count کانفیگ Tor — $tail');
     }
   }
 
@@ -2800,7 +2821,16 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
                 if (!WindscribeApi.loggedIn)
                   Row(children: [
                     Expanded(child: SizedBox(height: 46, child: FilledButton(
-                      onPressed: () => startWindscribeSignUp(context),
+                      onPressed: () async {
+                        // ثبت‌نام داخل اپ؛ ایمیل/رمز ذخیره و ورود خودکار می‌شود
+                        final n = await startWindscribeSignUp(context);
+                        if (!mounted) return;
+                        setState(() {});
+                        if (n != null) {
+                          snack(context, '$n کانفیگ Windscribe اضافه شد');
+                          unawaited(AutoConfigSync.run());
+                        }
+                      },
                       style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                       child: const Text('ثبت‌نام رایگان', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                     ))),
