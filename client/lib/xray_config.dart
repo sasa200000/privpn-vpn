@@ -131,6 +131,15 @@ LinkInfo parseLink(String link) {
   final hashAt = l.indexOf('#');
   final frag = hashAt < 0 ? '' : _dec(l.substring(hashAt + 1));
   final noFrag = hashAt < 0 ? l : l.substring(0, hashAt);
+  if (scheme == 'geph') {
+    // geph://SECRET#name — موتور گپ، حساب رایگان (secret) در لینک
+    final secret = noFrag.substring('geph://'.length).split('/').first.trim();
+    return LinkInfo('geph', 'tcp', <String, dynamic>{
+      'type': 'geph',
+      'link': l,
+      'secret': secret,
+    }, name: frag, engine: 'geph');
+  }
   if (scheme == 'tor') {
     // tor://webtunnel/GROUP#نام — گروه مشخص میکند کدام پلها (از لیست بهروزشده) استفاده شوند.
     final path = noFrag.substring('tor://'.length);

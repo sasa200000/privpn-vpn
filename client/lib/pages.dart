@@ -22,6 +22,7 @@ import 'proton/proton_api.dart';
 import 'proton/proton_login_page.dart';
 import 'windscribe/windscribe_api.dart';
 import 'windscribe/windscribe_login_page.dart';
+import 'geph_page.dart';
 import 'geo_atlas.dart';
 import 'fx_backdrop.dart';
 import 'light_dance.dart';
@@ -2839,6 +2840,43 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
                     ),
                   ),
                 ],
+              ]),
+            ),
+            // ---------- Geph (موتر ضدفیلتر، حساب رایگان) ----------
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: p.card,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: p.accent2.withOpacity(0.45)),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Container(
+                    width: 42, height: 42,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: p.accent2),
+                    child: const Icon(Icons.shield_outlined, color: Colors.white, size: 22),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Geph (ضد فیلترینگ)', style: TextStyle(color: p.text, fontSize: 15.5, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    Text('حساب رایگان بساز (بدون ایمیل) یا کد حساب موجود وارد کن، سپس کانفیگ به لیست اضافه میشود.',
+                        style: TextStyle(color: p.sub, fontSize: 11.5, height: 1.5)),
+                  ])),
+                ]),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: FilledButton.icon(
+                    onPressed: () => Navigator.push(context, adaptiveRoute((_) => const GephPage())),
+                    style: FilledButton.styleFrom(backgroundColor: p.accent2, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                    icon: const Icon(Icons.shield_outlined, size: 18),
+                    label: const Text('ساخت حساب رایگان / تنظیم Geph', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                  ),
+                ),
               ]),
             ),
             const SizedBox(height: 16),

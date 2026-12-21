@@ -16,6 +16,7 @@ import 'sim_env.dart';
 import 'app_tunnel.dart';
 import 'vpn_android.dart';
 import 'tor_engine.dart';
+import 'geph_engine.dart';
 import 'xray_config.dart';
 
 enum Phase { off, connecting, on }
@@ -893,8 +894,14 @@ class VpnService with WidgetsBindingObserver {
 
       final Future<int> f;
       if (info.engine == 'tor') {
-        // Tor اول باید بالا بیاید (پل WebTunnel)؛ همان پروسه برای پینگ بعدی هم می‌ماند.
+        // Tor اول باید بالا بیاید (پل WebTunnel)؛ همان پروسه برای پینگ بعدی هم میماند.
         f = Platform.isAndroid ? TorEngine.delay() : Future<int>.value(-1);
+      } else if (info.engine == 'geph') {
+        final secret = '${info.outbound?['secret'] ?? ''}';
+        f = Platform.isAndroid && secret.isNotEmpty
+            ? GephEngine.start(secret: secret, bootstrapSec: 60)
+                .then((ok) => ok ? GephEngine.delay(timeoutSec: 12) : -1)
+            : Future<int>.value(-1);
       } else if (info.engine != 'xray') {
 
         f = (_desktop || Platform.isAndroid) && info.engine == 'singbox' ? _sbDelay(link) : Future<int>.value(-1);
@@ -905,7 +912,7 @@ class VpnService with WidgetsBindingObserver {
 
       // تایم‌اوت بیرونی: sing-box تا ~۱۷ ثانیه، Tor تا ~۱۱۴ ثانیه (۱۲ خواندن پل + ۹۰ بالا آمدن + ۱۲ پروکسی)
       // کار می‌کنند؛ ۱۴ ثانیه همیشه زودتر می‌رسید و پینگ حتی با هسته‌ی سالم -1 می‌شد.
-      final budget = useGate ? 28 : (info.engine == 'singbox' ? 24 : (info.engine == 'tor' ? 140 : 14));
+      final budget = useGate ? 28 : (info.engine == 'singbox' ? 24 : (info.engine == 'geph' ? 80 : (info.engine == 'tor' ? 140 : 14)));
       ms = await f.timeout(Duration(seconds: budget), onTimeout: () => -1);
     } catch (_) {
       ms = -1;
@@ -1010,6 +1017,10 @@ class VpnService with WidgetsBindingObserver {
     if (info.engine == 'amneziawg') return 'awg_unsupported';
     if (info.engine == 'tor') {
       if (Platform.isAndroid) return _attemptTor(cfg);
+      return 'core_missing';
+    }
+    if (info.engine == 'geph') {
+      if (Platform.isAndroid) return _attemptGeph(cfg);
       return 'core_missing';
     }
     if (info.engine != 'xray') {
@@ -1470,6 +1481,70 @@ class VpnService with WidgetsBindingObserver {
     if (pm < 1 || pm > 8000) {
       lastError = TorEngine.log.join(' | ');
       await TorEngine.stop();
+      return 'chain_failed';
+    }
+    return null;
+  }
+
+  Future<String?> _attemptGeph(Map<String, dynamic> cfg) async {
+    _step(2, StepPhase.run, 'در حال بالا آوردن Geph...');
+    note.value = 'در حال بالا آوردن Geph...';
+    final secret = '${cfg['secret'] ?? ''}';
+    if (secret.isEmpty) {
+      lastError = 'کد حساب Geph وارد نشده — از صفحهٔ Geph حساب رایگان بساز';
+      return 'bad_link';
+    }
+    final up = await GephEngine.start(secret: secret, bootstrapSec: 60);
+    if (!up) {
+      lastError = GephEngine.lastError;
+      return 'core_failed';
+    }
+    final socks = GephEngine.socksPort;
+    _step(2, StepPhase.done, 'Geph متصل شد • SOCKS $socks');
+    if (_cancel) {
+      await GephEngine.stop();
+      return _cancelCode();
+    }
+
+    note.value = 'در حال تست مسیر Geph...';
+    final ms = await GephEngine.delay(timeoutSec: 12);
+    if (!Api.validPing(ms)) {
+      await GephEngine.stop();
+      lastError = GephEngine.log.join(' | ');
+      return 'tunnel_no_internet';
+    }
+    _step(2, StepPhase.done, 'پینگ Geph: ${ms}ms');
+    if (_cancel) {
+      await GephEngine.stop();
+      return _cancelCode();
+    }
+
+    _step(3, StepPhase.run, 'در حال اتصال...');
+    bool ok;
+    _askingPermission = true;
+    try {
+      ok = await _android.startChain(cfgTitle(cfg), socks);
+    } finally {
+      await Future.delayed(const Duration(milliseconds: 400));
+      _askingPermission = false;
+    }
+    if (!ok) {
+      await GephEngine.stop();
+      return 'permission';
+    }
+    if (!await _waitOn(const Duration(seconds: 10))) {
+      await GephEngine.stop();
+      return 'timeout';
+    }
+    var pm = -1;
+    for (var k = 0; k < 3 && !_cancel; k++) {
+      pm = await Api.reachMs(proxy: '127.0.0.1:10809', timeout: 6);
+      if (pm >= 1 && pm <= 8000) break;
+      await Future.delayed(const Duration(milliseconds: 500));
+    }
+    if (pm < 1 || pm > 8000) {
+      lastError = GephEngine.log.join(' | ');
+      await GephEngine.stop();
       return 'chain_failed';
     }
     return null;
