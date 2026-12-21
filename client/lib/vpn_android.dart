@@ -8,6 +8,18 @@ import 'xray_config.dart';
 
 typedef AndroidStatusCb = void Function(String state, int up, int down, int upSpeed, int downSpeed, String duration);
 
+/// تنظیمات کاربر که `applyUserTuning` لازم دارد — از اینجا (لایهٔ Flutter)
+/// به `xray_config` تزریق می‌شود تا آن فایل بدون `store.dart`/`dart:ui`
+/// بماند و تست‌های مستقل `dart run` بتوانند آن را import کنند.
+Map<String, dynamic> _tuned(Map<String, dynamic> cfg) => applyUserTuning(
+      cfg,
+      blockQuic: Store.getBool('block_quic', false),
+      blockTorrent: Store.getBool('block_torrent', false),
+      blockStun: Store.getBool('block_stun', true),
+      dnsChoice: Store.getInt('dns_choice', 0),
+      muxOn: Store.getBool('mux_on', false),
+    );
+
 class AndroidVpn {
   FlutterV2ray? _v2;
 
@@ -86,7 +98,7 @@ class AndroidVpn {
       }
       nr['rules'] = nrules;
       nb['routing'] = nr;
-      return jsonEncode(applyUserTuning(nb));
+      return jsonEncode(_tuned(nb));
     }
     Map<String, dynamic>? base;
     try {
@@ -112,7 +124,7 @@ class AndroidVpn {
       old.addAll(dnsBlock(dns));
       base['dns'] = old;
     }
-    return jsonEncode(applyUserTuning(base));
+    return jsonEncode(_tuned(base));
   }
 
   Future<bool> start(String link, String remark, Map<String, dynamic> outbound, {List<String> dns = const [], int profile = 0}) async {

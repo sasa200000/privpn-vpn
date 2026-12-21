@@ -27,6 +27,8 @@ class CoreDef {
         return 'amneziawg';
       case 'tor':
         return 'tor';
+      case 'geph':
+        return 'geph';
       default:
         return 'singbox';
     }
@@ -54,7 +56,8 @@ class Cores {
     CoreDef(id: 'hysteria2', name: 'Hysteria2', kind: 'hysteria', schemes: ['hysteria2', 'hy2', 'hysteria', 'hy'], note: 'Hysteria و Hysteria2 روی QUIC', builtin: true),
     CoreDef(id: 'tuic', name: 'TUIC', kind: 'tuic', schemes: ['tuic'], note: 'TUIC v5 روی QUIC', builtin: true),
     CoreDef(id: 'proton', name: 'ProtonVPN', kind: 'singbox', schemes: ['proton'], note: 'ProtonVPN روی WireGuard (با کانفیگ اکانت Proton)', builtin: true),
-    CoreDef(id: 'tor', name: 'Tor + WebTunnel', kind: 'tor', schemes: ['tor'], note: 'Tor با پل‌های WebTunnel (دور زدن فیلترینگ)', builtin: true),
+    CoreDef(id: 'tor', name: 'Tor + WebTunnel', kind: 'tor', schemes: ['tor'], note: 'Tor با پلهای WebTunnel (دور زدن فیلترینگ)', builtin: true),
+    CoreDef(id: 'geph', name: 'Geph', kind: 'geph', schemes: ['geph'], note: 'Geph5 (ضد فیلترینگ، حساب رایگان)', builtin: true),
   ];
 
   static final ValueNotifier<List<CoreDef>?> remote = ValueNotifier(null);

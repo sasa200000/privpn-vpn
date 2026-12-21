@@ -270,6 +270,15 @@ jobs:
             done
             curl -fsSL -o "client/android/app/src/main/jniLibs/x86_64/$lib" "$BD/x86_64/$lib" || { echo "::warning::$lib (x86_64) download failed"; rm -f "client/android/app/src/main/jniLibs/x86_64/$lib"; }
           done
+          # موتور Geph: libgeph.so (geph5-client) از APK رسمی (نسخهٔ ثابت)
+          GEPH_VER=5.9.5
+          GEPH_APK="https://dl.geph.io/geph-releases/android-stable/$GEPH_VER/geph-android.apk"
+          curl -fsSL --retry 3 -o /tmp/geph.apk "$GEPH_APK" || { echo "::error::Geph APK download failed"; exit 1; }
+          for abi in arm64-v8a armeabi-v7a; do
+            unzip -p /tmp/geph.apk "lib/$abi/libgeph.so" > "client/android/app/src/main/jniLibs/$abi/libgeph.so"
+            test -s "client/android/app/src/main/jniLibs/$abi/libgeph.so" || { echo "::error::libgeph.so ($abi) missing"; exit 1; }
+          done
+          rm -f /tmp/geph.apk
           for abi in arm64-v8a armeabi-v7a; do
             for lib in libtor.so libwebtunnel.so; do
               test -s "client/android/app/src/main/jniLibs/$abi/$lib" || { echo "::error::$abi/$lib missing after download"; exit 1; }
