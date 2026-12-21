@@ -19,6 +19,13 @@ void main() {
   check('secret', '${info.outbound?['secret']}' == '12345678901234567890123456789012');
   check('name', info.name.contains('Geph'));
 
+  // صفحهٔ Geph باید لینک را با secret واقعی بسازد (نه کلمهٔ ثابت)؛
+  // باگ نسخهٔ قبل: `geph://Geph#...` ساخته میشد و secret فقط در
+  // `geph_secret` ذخیره بود، پس پارسر secret=`Geph` میخواند.
+  final pageSrc = File('lib/geph_page.dart').readAsStringSync();
+  check('page link embeds secret',
+      pageSrc.contains(r"'geph://$secret#") && !pageSrc.contains("'geph://Geph#"));
+
   // ۲) کانفیgi که GephEngine میسازد: کلیدهای مجاز و مقادیر اصلی
   final cfg = <String, dynamic>{
     'socks5_listen': '127.0.0.1:10808',

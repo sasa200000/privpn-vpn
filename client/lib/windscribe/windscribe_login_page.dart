@@ -25,6 +25,8 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
   final _pass = TextEditingController();
   final _totp = TextEditingController();
   bool _need2fa = false;
+  String? _captchaArt;
+  String? _captchaSolution;
   bool _busy = false;
   bool _auto = false;
   bool _netFail = false;
@@ -86,6 +88,7 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
           _user.text,
           _pass.text,
           totp: _need2fa ? _totp.text : null,
+          captchaSolution: _captchaSolution,
         );
       }
       if (_auto) {
@@ -95,6 +98,16 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
       }
       final n = await WindscribeApi.fetchConfigs();
       if (mounted) Navigator.pop(context, n);
+    } on WindscribeNeedCaptcha catch (e) {
+      // سرور کپچا خواست: شکل متنی را نشان بده تا کاربر جواب را تایپ کند.
+      setState(() {
+        _busy = false;
+        _captchaArt = e.asciiArt.isEmpty ? null : e.asciiArt;
+        _error = 'برای ورود، کپچای زیر را حل کن';
+      });
+      if (_captchaArt == null) {
+        setState(() => _error = 'سرور کپچا خواست ولی شکلش نرسید؛ دوباره تلاش کن');
+      }
     } on WindscribeNeed2fa {
       setState(() {
         _need2fa = true;
@@ -223,6 +236,41 @@ class _WindscribeLoginPageState extends State<WindscribeLoginPage>
                         style: const TextStyle(
                             color: Color(0xFFE2E8F0), fontSize: 14),
                         decoration: _field('کد دو مرحله‌ای', Icons.pin_outlined),
+                      ),
+                    ],
+                    if (_captchaArt != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0D1526),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFF1E293B)),
+                        ),
+                        child: Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            _captchaArt!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 15,
+                              height: 1.25,
+                              color: Color(0xFFE2E8F0),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        keyboardType: TextInputType.text,
+                        style: const TextStyle(
+                            color: Color(0xFFE2E8F0), fontSize: 14),
+                        decoration:
+                            _field('جواب کپچا', Icons.grid_view_outlined),
+                        onChanged: (v) =>
+                            setState(() => _captchaSolution = v.trim()),
                       ),
                     ],
                     if (_error != null) ...[

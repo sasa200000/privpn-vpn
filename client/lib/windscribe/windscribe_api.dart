@@ -76,6 +76,16 @@ class WindscribeNeed2fa implements Exception {
   String toString() => 'کد دو مرحله‌ای لازم است';
 }
 
+/// سرور کپچا خواست (708). [asciiArt] متنِ شکل کپچاست که باید به کاربر
+/// نشان داده شود تا جوابش را تایپ کند؛ بعد `login(..., captchaSolution:)`
+/// با همان جواب صدا زده می‌شود.
+class WindscribeNeedCaptcha implements Exception {
+  const WindscribeNeedCaptcha(this.asciiArt);
+  final String asciiArt;
+  @override
+  String toString() => 'کپچا لازم است';
+}
+
 class WindscribeApi {
   WindscribeApi._();
 
@@ -426,29 +436,46 @@ class WindscribeApi {
 
   // ------------------------------------------------------------- ورود
 
-  /// توکن امنیتی رسمی: همهٔ کلاینت‌های Windscribe قبل از `POST /Session`
-  /// از `AuthToken/login` می‌گیرند و به‌صورت `secure_token` **به‌همراه
-  /// `secure_token_sig`** می‌فرستند. امضای لازم:
-  /// `sha256(secure_token + SIGNATURE_TOKEN)` — همان ثابتِ رسمی در
-  /// `wsnet/src/settings.h` (`signatureToken()`).
-  /// تست زنده: بدون امضا → 708 «Security token signature is required».
-  static Future<void> _fetchSecureToken(String user) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (_secureToken.isNotEmpty && now - _secureTokAt < 5 * 60 * 1000) return;
-    try {
-      final j = await _req('/AuthToken/login',
-          isLogin: true, extra: <String, String>{'username': user.trim()});
-      final d = j['data'];
-      final tok = d is Map ? '${d['token'] ?? ''}' : '';
-      if (tok.isNotEmpty) {
-        _secureToken = tok;
-        _secureTokenSig =
-            _sha256('$tok$_signatureToken');
-        _secureTokAt = now;
+  /// توکن امنیتی + کپچای متنی: سرور روی بعضی آیپی‌ها قبل از ورود کپچا
+  /// می‌خواهد. جریان رسمی (wsnet): `AuthToken/login` با
+  /// `captcha_type=ascii` شکل کپچا (`captcha.ascii_art`، base64) و توکن
+  /// می‌دهد؛ ورود با `secure_token` + `secure_token_sig` +
+  /// `captcha_solution` انجام می‌شود. امضا همان `sha256(token + sigTok)`
+  /// رسمی است و با `token_sig` برگشتی سرور یکی است (تست زنده).
+  ///
+  /// مهم: توکن را **پیشاپیش** نفرستید؛ ارسال `secure_token` بدون جواب
+  /// کپچا همیشه 708 «Invalid CAPTCHA solution» می‌دهد، درحالیکه ورود
+  /// ساده به بررسی رمز می‌رسد (702 برای رمز اشتباه).
+  static Future<String> _fetchCaptchaArt(String user) async {
+    _secureToken = '';
+    _secureTokenSig = '';
+    _secureTokAt = 0;
+    final j = await _req('/AuthToken/login',
+        isLogin: true,
+        extra: <String, String>{
+          'username': user.trim(),
+          'captcha_type': 'ascii',
+        });
+    final d = j['data'];
+    if (d is! Map) return '';
+    final tok = '${d['token'] ?? ''}';
+    final cap = d['captcha'];
+    var art = '';
+    if (cap is Map && '${cap['ascii_art'] ?? ''}'.isNotEmpty) {
+      try {
+        art = utf8.decode(base64.decode('${cap['ascii_art']}'));
+      } catch (_) {
+        art = '${cap['ascii_art']}';
       }
-    } catch (_) {
-      // بهترین تلاش؛ بدون توکن ادامه می‌دهیم
     }
+    if (tok.isNotEmpty) {
+      _secureToken = tok;
+      final serverSig = '${d['token_sig'] ?? ''}';
+      _secureTokenSig =
+          serverSig.isNotEmpty ? serverSig : _sha256('$tok$_signatureToken');
+      _secureTokAt = DateTime.now().millisecondsSinceEpoch;
+    }
+    return art;
   }
 
   /// همان `signatureToken()` کلاینت رسمی (wsnet/src/settings.h).
@@ -457,27 +484,32 @@ class WindscribeApi {
 
   static String _sha256(String s) => sha256.convert(utf8.encode(s)).toString();
 
-  /// ورود با ایمیل/رمز. نسخهٔ ناسازگار کلاینت (1337) را خودکار با نسخهٔ
-  /// بعدی امتحان می‌کند و نسخهٔ کارکرد را ذخیره می‌کند.
+  /// ورود با ایمیل/رمز. اول ورود ساده (بدون توکن)؛ اگر سرور کپچا خواست
+  /// (708) با [WindscribeNeedCaptcha] برمیگردد تا UI شکل کپچا را نشان
+  /// دهد و با `captchaSolution` دوباره صدا بزند. نسخهٔ ناسازگار کلاینت
+  /// (1337) را خودکار با نسخهٔ بعدی امتحان می‌کند و نسخهٔ کارکرد را
+  /// ذخیره می‌کند.
   static Future<WindscribeSession> login(String user, String pass,
-      {String? totp}) async {
+      {String? totp, String? captchaSolution}) async {
     final startedVersion = _appVersion;
     var tried = 0;
-    var tokenRetried = false;
+    final useCaptcha = captchaSolution != null && captchaSolution.isNotEmpty;
     while (true) {
       tried++;
       try {
-        // کلاینت‌های رسمی Windscribe قبل از /Session حتماً `secure_token` را از
-        // AuthToken/login می‌گیرند؛ بدون آن سرور با 708 «Security token is
-        // required» جواب می‌دهد (و پشت‌سرِ زدن، محدودیت 707 هم می‌آید).
-        await _fetchSecureToken(user);
+        // ورود سادهٔ اول بدون secure_token: ارسال توکن بدون جواب کپچا
+        // همیشه 708 میدهد. توکن فقط وقتی فرستاده میشود که UI جواب کپچا
+        // داده باشد (useCaptcha) و قبلش _fetchCaptchaArt صدا زده شده.
         final j = await _req('/Session',
             isLogin: true,
             extra: <String, String>{
               'username': user.trim(),
               'password': pass,
-              if (_secureToken.isNotEmpty) 'secure_token': _secureToken,
-              if (_secureTokenSig.isNotEmpty) 'secure_token_sig': _secureTokenSig,
+              if (useCaptcha && _secureToken.isNotEmpty)
+                'secure_token': _secureToken,
+              if (useCaptcha && _secureTokenSig.isNotEmpty)
+                'secure_token_sig': _secureTokenSig,
+              if (useCaptcha) 'captcha_solution': captchaSolution,
               if (totp != null && totp.isNotEmpty) '2fa_code': totp,
             });
         final d = j['data'];
@@ -512,14 +544,16 @@ class WindscribeApi {
             m.contains('verification code')) {
           throw const WindscribeNeed2fa();
         }
-        // 708: توکن امنیتی لازم/منقضی است → یک‌بار توکن تازه بگیر و دوباره
-        // بزن (بدون اینکه شمارندهٔ محدودیت 707 یک تلاش اضافه بسوزاند).
-        if (e.code == 708 && !tokenRetried) {
-          tokenRetried = true;
-          _secureToken = '';
-          _secureTokenSig = '';
-          _secureTokAt = 0;
-          continue;
+        // 708: سرور کپچا میخواهد → شکل کپچای متنی را بگیر و به UI بده؛
+        // حلقهٔ بیصدا توکن تازه گرفتن فقط سهمیهٔ 707 را میسوزاند.
+        if (e.code == 708 && !useCaptcha) {
+          final art = await _fetchCaptchaArt(user);
+          throw WindscribeNeedCaptcha(art);
+        }
+        if (e.code == 708 && useCaptcha) {
+          // جواب کپچا اشتباه/منقضی بود؛ شکل تازه بگیر تا UI دوباره بپرسد.
+          final art = await _fetchCaptchaArt(user);
+          throw WindscribeNeedCaptcha(art);
         }
         // 1337: نسخهٔ کلاینت نامعتبر → نسخهٔ بعدی فهرست را امتحان کن
         if (e.code == 1337 && tried < _appVersions.length) {

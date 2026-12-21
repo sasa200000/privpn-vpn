@@ -94,19 +94,26 @@ class _GephPageState extends State<GephPage> {
 
   Future<void> _save(String secret) async {
     await Store.setStr('geph_secret', secret);
-    const link = 'geph://Geph#Geph · حساب رایگان';
-    if (!Store.customConfigs.any((c) => '${c['link']}' == link)) {
-      await Store.addCustom(<String, dynamic>{
-        'id': 'geph-main',
-        'name': 'Geph · حساب رایگان',
-        'quotaGb': 0,
-        'expires': '',
-        'link': link,
-        'protocol': 'geph',
-        'transport': 'tcp',
-        'country': 'Geph Network',
-        'code': '',
-      });
+    // لینک باید secret واقعی را داخل خودش داشته باشد؛ پارسر `geph://SECRET`
+    // را میخواند. نسخهٔ قبلی کلمهٔ ثابت «Geph» را میگذاشت و همهٔ اتصالها
+    // با سکرت اشتباه fail میشدند.
+    final link = 'geph://$secret#Geph · حساب رایگان';
+    final row = <String, dynamic>{
+      'id': 'geph-main',
+      'name': 'Geph · حساب رایگان',
+      'quotaGb': 0,
+      'expires': '',
+      'link': link,
+      'protocol': 'geph',
+      'transport': 'tcp',
+      'country': 'Geph Network',
+      'code': '',
+    };
+    // ردیف قبلی (با لینک خرابِ نسخهٔ قبل) را بهروز کن، تکراری نساز.
+    if (Store.customConfigs.any((c) => '${c['id']}' == 'geph-main')) {
+      await Store.updateCustom('geph-main', row);
+    } else {
+      await Store.addCustom(row);
     }
     if (mounted) setState(() {});
   }
