@@ -1577,6 +1577,11 @@ class VpnService with WidgetsBindingObserver {
       profile: profile,
       upstreamProxy: Store.upstreamProxyEnabled ? Store.upstreamProxy : null,
       tune: profile != 3,
+      blockQuic: Store.getBool('block_quic', false),
+      blockTorrent: Store.getBool('block_torrent', false),
+      blockStun: Store.getBool('block_stun', true),
+      dnsChoice: Store.getInt('dns_choice', 0),
+      muxOn: Store.getBool('mux_on', false),
     );
     if (conf == null) return 'bad_link';
     final exe = _xrayExe;

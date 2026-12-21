@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'singbox_config.dart';
-import 'store.dart';
 
 class LinkInfo {
   final String protocol;
@@ -422,15 +421,22 @@ Map<String, dynamic> applySpeedTuning(Map<String, dynamic> cfg) {
   return cfg;
 }
 
-Map<String, dynamic> applyUserTuning(Map<String, dynamic> cfg) {
+Map<String, dynamic> applyUserTuning(
+  Map<String, dynamic> cfg, {
+  bool blockQuic = false,
+  bool blockTorrent = false,
+  bool blockStun = true,
+  int dnsChoice = 0,
+  bool muxOn = false,
+}) {
   applySpeedTuning(cfg);
   final outs = List<dynamic>.from(cfg['outbounds'] as List? ?? []);
   if (!outs.any((o) => o is Map && o['tag'] == 'block')) outs.add({'tag': 'block', 'protocol': 'blackhole', 'settings': {}});
   final rules = <Map<String, dynamic>>[];
-  if (Store.getBool('block_quic', false)) {
+  if (blockQuic) {
     rules.add({'type': 'field', 'network': 'udp', 'port': '443', 'outboundTag': 'block'});
   }
-  if (Store.getBool('block_torrent', false)) {
+  if (blockTorrent) {
     rules.add({'type': 'field', 'protocol': ['bittorrent'], 'outboundTag': 'block'});
     final ins = List<dynamic>.from(cfg['inbounds'] as List? ?? []);
     for (var i = 0; i < ins.length; i++) {
@@ -443,7 +449,7 @@ Map<String, dynamic> applyUserTuning(Map<String, dynamic> cfg) {
     }
     cfg['inbounds'] = ins;
   }
-  if (Store.getBool('block_stun', true)) {
+  if (blockStun) {
     rules.add({'type': 'field', 'port': '3478,5349', 'outboundTag': 'block'});
   }
   final r = Map<String, dynamic>.from(cfg['routing'] as Map? ?? {});
@@ -457,14 +463,14 @@ Map<String, dynamic> applyUserTuning(Map<String, dynamic> cfg) {
     r['rules'] = [...rules, ...old];
   }
   cfg['routing'] = r;
-  final di = Store.getInt('dns_choice', 0);
+  final di = dnsChoice;
   if (di > 0 && di < _kDnsSets.length) {
     final d = cfg['dns'] is Map ? Map<String, dynamic>.from(cfg['dns'] as Map) : <String, dynamic>{};
     final olds = List<dynamic>.from(d['servers'] as List? ?? []);
     d['servers'] = <dynamic>{..._kDnsSets[di], ...olds}.toList();
     cfg['dns'] = d;
   }
-  if (Store.getBool('mux_on', false)) {
+  if (muxOn) {
     for (var i = 0; i < outs.length; i++) {
       final o = outs[i];
       if (o is Map && o['tag'] == 'proxy' && !jsonEncode(o).contains('"flow":"xtls')) {
@@ -490,6 +496,11 @@ Map<String, dynamic>? buildXrayConfig(
   int profile = 0,
   String? upstreamProxy,
   bool tune = false,
+  bool blockQuic = false,
+  bool blockTorrent = false,
+  bool blockStun = true,
+  int dnsChoice = 0,
+  bool muxOn = false,
 }) {
   final info = parseLink(link);
   if (info.outbound == null) return null;
@@ -536,7 +547,16 @@ Map<String, dynamic>? buildXrayConfig(
       ]
     }
   };
-  return tune ? applyUserTuning(built) : built;
+  return tune
+      ? applyUserTuning(
+          built,
+          blockQuic: blockQuic,
+          blockTorrent: blockTorrent,
+          blockStun: blockStun,
+          dnsChoice: dnsChoice,
+          muxOn: muxOn,
+        )
+      : built;
 }
 final String _realityPathKey = utf8.decode(base64Decode('c3BpZGVyWA=='));
 final String _legacyPathKey = utf8.decode(base64Decode('c3B4'));
