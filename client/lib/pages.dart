@@ -27,6 +27,7 @@ import 'store.dart';
 import 'traffic_card.dart';
 import 'update_page.dart';
 import 'vpn_service.dart';
+import 'warp_api.dart';
 import 'xray_config.dart';
 import 'firefox/firefox_page.dart';
 import 'firefox/firefox_service.dart';
@@ -2309,6 +2310,8 @@ class EnginesPage extends StatefulWidget {
 }
 
 class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
+  bool _busyWarp = false;
+  String? _warpError;
   /// بعد از باز شدن صفحهٔ ثبت‌نام Proton در مرورگر، با برگشتن به اپ
   /// صفحهٔ ورود خودکار باز شود (ثبت‌نام کردی ← ورود بدون قدم دستی).
 
@@ -2400,6 +2403,67 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
           children: [
             const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: p.card,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFFF6821F).withOpacity(0.45)),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Container(
+                    width: 42, height: 42,
+                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFF6821F)),
+                    child: const Icon(Icons.cloud_outlined, color: Colors.white, size: 22),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Cloudflare WARP', style: TextStyle(color: p.text, fontSize: 15.5, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    Text('بدون اکانت و رمز: کلودفلر خودش اکانت رایگان WARP می‌سازد و کانفیگ به لیست اضافه می‌شود.',
+                        style: TextStyle(color: p.sub, fontSize: 11.5, height: 1.5)),
+                  ])),
+                ]),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: FilledButton.icon(
+                    onPressed: _busyWarp
+                        ? null
+                        : () async {
+                            setState(() {
+                              _busyWarp = true;
+                              _warpError = null;
+                            });
+                            try {
+                              final n = await WarpApi.addConfigs(WarpApi.defaultCount);
+                              if (!mounted) return;
+                              if (n == 0) {
+                                setState(() => _warpError =
+                                    'ساخت اکانت WARP نشد؛ اتصال به کلودفلر از این شبکه بسته است. با Tor/پروکسی یا شبکهٔ دیگر امتحان کن.');
+                              } else {
+                                snack(context, '$n کانفیگ WARP اضافه شد');
+                              }
+                            } finally {
+                              if (mounted) setState(() => _busyWarp = false);
+                            }
+                          },
+                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFFF6821F), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                    icon: _busyWarp
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Icon(Icons.download_rounded, size: 18),
+                    label: Text(_busyWarp ? 'در حال ساخت کانفیگ WARP...' : 'ساخت خودکار کانفیگ WARP',
+                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                  ),
+                ),
+                if (_warpError != null) ...[
+                  const SizedBox(height: 10),
+                  Text(_warpError!, style: const TextStyle(color: Colors.redAccent, fontSize: 12.5, height: 1.6)),
+                ],
+              ]),
+            ),
             Text('موتورهای در دسترس', style: TextStyle(color: p.sub, fontSize: 13, fontWeight: FontWeight.w700)),
             const SizedBox(height: 10),
             Text(
