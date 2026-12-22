@@ -894,17 +894,12 @@ class VpnService with WidgetsBindingObserver {
 
       final Future<int> f;
       if (info.engine == 'tor') {
-        // Tor اول باید بالا بیاید (پل WebTunnel)؛ همان پروسه برای پینگ بعدی هم میماند.
-        // گروهِ همین کانفیگ را قبل از بالا آمدن اعمال کن: قبلاً پینگ همیشه با
-        // گروه پیش‌فرض «main» بود و همهٔ ۶ کانفیگ یک مسیر را می‌زدند؛ اگر آن
-        // مسیر مرده بود همه Timeout می‌شدند، هرچند گروه‌های دیگر سالم بودند.
-        final group = '${info.outbound?['group'] ?? ''}';
-        f = Platform.isAndroid
-            ? (group.isEmpty
-                ? TorEngine.delay()
-                : TorEngine.setGroup(group)
-                    .then((_) => TorEngine.delay()))
-            : Future<int>.value(-1);
+        // پینگ فقط «آیا از این مسیر اینترنت داریم» را می‌سنجد؛ گروه پل‌ها فقط
+        // برای اتصال واقعی مهم است. قبلاً اینجا setGroup زده می‌شد و چون
+        // هر کانفیگ گروه خودش را دارد، setGroup پروسهٔ Tor را برای هر
+        // کانفیگ stop و دوباره bootstrap می‌کرد (تا ۱۱۰ ثانیه هر بار) و
+        // همهٔ کانفیگ‌ها Timeout می‌شدند.
+        f = Platform.isAndroid ? TorEngine.delay() : Future<int>.value(-1);
       } else if (info.engine == 'geph') {
         final secret = '${info.outbound?['secret'] ?? ''}';
         f = Platform.isAndroid && secret.isNotEmpty
