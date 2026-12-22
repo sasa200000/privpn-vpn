@@ -131,6 +131,43 @@ class Store {
 
   /// نام کاربر (قبل از ورود به برنامه انتخاب می‌شود و در پروفایل/تنظیمات نمایش داده می‌شود)
   static final ValueNotifier<String> userName = ValueNotifier('');
+
+  // ------------------------------------------------- جلسهٔ ۳۰ دقیقه‌ای
+  //
+  // هر اتصال ۳۰ دقیقه اعتبار دارد؛ کاربر با دیدن تبلیغ وقت اضافه می‌گیرد.
+  // مهلت (deadline) ذخیره می‌شود تا بستن اپ وقت را برنگرداند.
+  static const int sessionMinutes = 30;
+  static const int adRewardMinutes = 30;
+
+  /// لحظهٔ پایان اعتبار جلسه (epoch ms)؛ ۰ یعنی جلسه‌ای نیست.
+  static final ValueNotifier<int> sessionDeadline = ValueNotifier(0);
+
+  /// ثانیه‌های باقی‌مانده؛ توسط تایمر UI هر ثانیه بازخوانی می‌شود.
+  static int get sessionLeftSec {
+    final d = sessionDeadline.value;
+    if (d <= 0) return 0;
+    final left = ((d - DateTime.now().millisecondsSinceEpoch) / 1000).ceil();
+    return left < 0 ? 0 : left;
+  }
+
+  static Future<void> startSession() async {
+    final d = DateTime.now().add(const Duration(minutes: sessionMinutes)).millisecondsSinceEpoch;
+    sessionDeadline.value = d;
+    await _p.setInt('session_deadline', d);
+  }
+
+  static Future<void> extendSession() async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final base = sessionDeadline.value > now ? sessionDeadline.value : now;
+    final d = base + adRewardMinutes * 60 * 1000;
+    sessionDeadline.value = d;
+    await _p.setInt('session_deadline', d);
+  }
+
+  static Future<void> endSession() async {
+    sessionDeadline.value = 0;
+    await _p.remove('session_deadline');
+  }
   static Future<void> setUserName(String v) async {
     final t = v.trim();
     await _p.setString('userName', t);
@@ -181,6 +218,7 @@ class Store {
 
   static Future<void> init() async {
     _p = await SharedPreferences.getInstance();
+    sessionDeadline.value = _p.getInt('session_deadline') ?? 0;
     userName.value = (_p.getString('userName') ?? '').trim();
     if (_p.getInt('install_at') == null) await _p.setInt('install_at', DateTime.now().millisecondsSinceEpoch);
     if (_p.getBool('monthly_reset') ?? false) {

@@ -23,6 +23,7 @@ import 'fx_backdrop.dart';
 import 'light_dance.dart';
 import 'privpn_logo.dart';
 import 'sfx.dart';
+import 'session_ad.dart';
 import 'store.dart';
 import 'traffic_card.dart';
 import 'update_page.dart';
@@ -526,6 +527,25 @@ class _HomePageState extends State<HomePage> {
     showLocationsSheet(context, tab);
   }
 
+  /// وقت جلسه تمام شد: اتصال قطع می‌شود و صفحهٔ تبلیغ برای گرفتن وقت
+  /// اضافه باز می‌شود (کاربر اگر بخواهد می‌تواند «بعداً» بزند و دوباره وصل شود).
+  Future<void> _onSessionExpire() async {
+    final v = VpnService.I;
+    if (v.status.value.phase == Phase.on) await v.disconnect();
+    SessionClock.stop();
+    await Store.endSession();
+    if (!mounted) return;
+    final ok = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const AdPage()),
+    );
+    if (ok == true && mounted) {
+      SessionClock.start(onExpire: _onSessionExpire);
+      snack(context, '${Store.adRewardMinutes} دقیقه وقت اضافه گرفتی — دوباره وصل شو');
+    }
+    if (mounted) setState(() {});
+  }
+
   Future<void> _toggle(bool on) async {
     final v = VpnService.I;
     if (on) {
@@ -543,6 +563,10 @@ class _HomePageState extends State<HomePage> {
         snack(context, _errText(r));
       } else {
         _logConnOk('خانه / دکمه‌ی اتصال');
+        // جلسهٔ ۳۰ دقیقه‌ای از لحظهٔ اتصال شروع می‌شود (اگر از قبل وقت
+        // باقی‌مانده باشد، ادامه می‌یابد نه اینکه از نو شود).
+        if (Store.sessionLeftSec <= 0) await Store.startSession();
+        SessionClock.start(onExpire: _onSessionExpire);
         if (Store.getBool('notif', true)) showConnPopup(context);
       }
     } else {
@@ -1000,6 +1024,17 @@ class _HomePageState extends State<HomePage> {
                 _Reveal(1, TourTarget('home.status', statusTitle)),
                 const SizedBox(height: 26),
                 _Reveal(2, TourTarget('home.connect', Center(child: SlideSwitch(on: on, busy: busy, onChanged: _toggle)))),
+                SessionBanner(onOpenAd: () async {
+                  final ok = await Navigator.push<bool>(
+                    context,
+                    MaterialPageRoute(builder: (_) => const AdPage()),
+                  );
+                  if (ok == true && mounted) {
+                    SessionClock.start(onExpire: _onSessionExpire);
+                    snack(context, '${Store.adRewardMinutes} دقیقه وقت اضافه گرفتی');
+                  }
+                  if (mounted) setState(() {});
+                }),
                 const SizedBox(height: 6),
                 _Reveal(3, infoCard),
                 _Reveal(4, TourTarget('home.quality', qualityButton)),
@@ -1016,7 +1051,17 @@ class _HomePageState extends State<HomePage> {
             _Reveal(0, brandBlock),
             const SizedBox(height: 26),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(flex: 5, child: Column(children: [_Reveal(2, TourTarget('home.connect', connect)), TourTarget('home.state', state)])),
+              Expanded(flex: 5, child: Column(children: [_Reveal(2, TourTarget('home.connect', connect)), TourTarget('home.state', state), SessionBanner(onOpenAd: () async {
+                final ok = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AdPage()),
+                );
+                if (ok == true && mounted) {
+                  SessionClock.start(onExpire: _onSessionExpire);
+                  snack(context, '${Store.adRewardMinutes} دقیقه وقت اضافه گرفتی');
+                }
+                if (mounted) setState(() {});
+              })])),
               const SizedBox(width: 24),
               Expanded(flex: 4, child: Column(children: [_Reveal(1, TourTarget('home.server', server)), const SizedBox(height: 14), _Reveal(4, TourTarget('home.quality', qualityButton))])),
             ]),
