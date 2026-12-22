@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-const Set<String> kSingboxSchemes = {'hysteria2', 'hy2', 'hysteria', 'hy', 'tuic', 'wireguard', 'wg', 'warp', 'proton'};
+const Set<String> kSingboxSchemes = {'hysteria2', 'hy2', 'hysteria', 'hy', 'tuic', 'wireguard', 'wg'};
 const Set<String> kAmneziaSchemes = {'awg', 'amneziawg'};
 
 String singboxEngineOf(String scheme) {
@@ -175,18 +175,15 @@ SingboxLink? parseSingboxLink(String link) {
     });
   }
 
-  if (scheme == 'wireguard' || scheme == 'wg' || scheme == 'awg' || scheme == 'amneziawg' || scheme == 'warp' || scheme == 'proton') {
-    final isWarp = scheme == 'warp';
+  if (scheme == 'wireguard' || scheme == 'wg' || scheme == 'awg' || scheme == 'amneziawg' ) {
     // کلید خصوصی/عمومی ممکن است base64Url باشد (- و _ به‌جای + و /)؛
     // sing-box فقط استاندارد را قبول می‌کند. هر دو را نرمال کن.
     String stdB64(String s) => s.replaceAll(' ', '+').replaceAll('-', '+').replaceAll('_', '/');
     final priv = stdB64(user);
     var pub = stdB64(_pick(q, ['publickey', 'public_key', 'peer_public_key', 'pbk']));
     // WARP: کلید عمومی پیر پیش‌فرض کلودفلر و پورت 2408 اگر در لینک نیامده باشد
-    if (pub.isEmpty && isWarp) pub = 'bmXOC+F1FxEMF7dy0kR59ru/dtpQH11E2QoxlOcYCU8=';
     if (priv.isEmpty || pub.isEmpty) return null;
-    final warpPort = isWarp && port == 0 ? 2408 : port;
-    final addr = [q['address'] ?? q['ip'] ?? (isWarp ? '172.16.0.2/32' : '10.0.0.2/32'), if ((q['address6'] ?? '').isNotEmpty) q['address6']!]
+    final addr = [q['address'] ?? q['ip'] ?? '10.0.0.2/32', if ((q['address6'] ?? '').isNotEmpty) q['address6']!]
         .join(',')
         .split(',')
         .map((e) => e.trim())
@@ -219,7 +216,7 @@ SingboxLink? parseSingboxLink(String link) {
       'peers': [
         {
           'address': host,
-          'port': warpPort,
+          'port': port,
           'public_key': pub,
           if (psk.isNotEmpty) 'pre_shared_key': psk,
           'allowed_ips': ['0.0.0.0/0', '::/0'],

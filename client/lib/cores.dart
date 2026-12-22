@@ -46,7 +46,7 @@ class Cores {
   static const List<CoreDef> builtin = [
     CoreDef(id: 'xray', name: 'Xray', kind: 'xray', schemes: ['vless', 'vmess', 'trojan', 'ss'], note: 'VLESS / VMess / Trojan / Shadowsocks (Reality، xhttp، gRPC، WS ...)', builtin: true),
     CoreDef(id: 'v2ray', name: 'V2Ray', kind: 'v2ray', schemes: ['vmess', 'vless', 'trojan', 'ss'], note: 'سازگار با کانفیگ‌های قدیمی', builtin: true),
-    CoreDef(id: 'singbox', name: 'sing-box', kind: 'singbox', schemes: ['hysteria2', 'hy2', 'hysteria', 'hy', 'tuic', 'wireguard', 'wg', 'warp', 'proton'], note: 'Hysteria2 / TUIC / WireGuard / Cloudflare WARP / Proton', builtin: true),
+    CoreDef(id: 'singbox', name: 'sing-box', kind: 'singbox', schemes: ['hysteria2', 'hy2', 'hysteria', 'hy', 'tuic', 'wireguard', 'wg'], note: 'Hysteria2 / TUIC / WireGuard', builtin: true),
     CoreDef(id: 'wireguard', name: 'WireGuard', kind: 'wireguard', schemes: ['wireguard', 'wg'], note: 'WireGuard', builtin: true),
     CoreDef(id: 'amneziawg', name: 'AmneziaWG', kind: 'amneziawg', schemes: ['awg', 'amneziawg'], note: 'WireGuard مقاوم در برابر فیلترینگ', builtin: true),
     CoreDef(id: 'hysteria2', name: 'Hysteria2', kind: 'hysteria', schemes: ['hysteria2', 'hy2', 'hysteria', 'hy'], note: 'Hysteria و Hysteria2 روی QUIC', builtin: true),
