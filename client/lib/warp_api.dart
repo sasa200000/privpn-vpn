@@ -17,11 +17,19 @@ class WarpApi {
 
   static const _reg = 'https://api.cloudflareclient.com/v0i1909051800/reg';
   static const _kReg = 'warp_reg';
+  static const _kCount = 'warp_count';
   static const _ua = 'okhttp/3.12.1';
 
-  /// چند کانفیگ WARP با یک دکمه ساخته شود. هر ثبت‌نام یک اکانت جداست؛
-  /// ۲ عدد کافی است (یکی ذخیره، یکی یدک) و بار سرور هم کم می‌ماند.
-  static const int defaultCount = 2;
+  /// تعدادهای انتخابیِ کانفیگ WARP (مثل Proton/Windscribe).
+  static const List<int> configCounts = [5, 8, 15, 20];
+
+  /// تعداد انتخابی؛ پیش‌فرض ۵.
+  static int get configCount {
+    final n = Store.getInt(_kCount, configCounts.first);
+    return configCounts.contains(n) ? n : configCounts.first;
+  }
+
+  static Future<void> setConfigCount(int n) => Store.setStr(_kCount, '$n');
 
   static Future<int> _nextKey() async {
     final n = Store.getInt(_kReg, 0) + 1;

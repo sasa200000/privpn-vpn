@@ -2426,6 +2426,22 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
                   ])),
                 ]),
                 const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final n in WarpApi.configCounts)
+                      ChoiceChip(
+                        label: Text('$n', style: const TextStyle(fontSize: 12)),
+                        selected: WarpApi.configCount == n,
+                        onSelected: (_) async {
+                          await WarpApi.setConfigCount(n);
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 SizedBox(
                   width: double.infinity,
                   height: 46,
@@ -2438,7 +2454,7 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
                               _warpError = null;
                             });
                             try {
-                              final n = await WarpApi.addConfigs(WarpApi.defaultCount);
+                              final n = await WarpApi.addConfigs(WarpApi.configCount);
                               if (!mounted) return;
                               if (n == 0) {
                                 setState(() => _warpError =
