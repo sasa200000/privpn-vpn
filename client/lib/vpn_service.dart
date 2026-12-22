@@ -856,6 +856,15 @@ class VpnService with WidgetsBindingObserver {
     _pingProcs.clear();
   }
 
+  /// موتورهایی که پینگ ناموفق دادند را می‌بندد تا اتصال بعدی روی پروسهٔ
+  /// نیمه‌مرده بازاستفاده نشود (start گپ فقط به زنده بودن پروسه اعتماد نمی‌کند،
+  /// ولی نگه‌داشتنشان حافظه و سوکت هم می‌گیرد).
+  Future<void> dropIdleEngines() async {
+    try {
+      await GephEngine.stop();
+    } catch (_) {}
+  }
+
   Future<int> relayPing(String link, {String? id}) async {
     await init();
     if (SimEnv.active) {

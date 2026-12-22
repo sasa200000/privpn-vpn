@@ -18,8 +18,17 @@ class TorEngine {
   static String lastError = '';
   static final List<String> _log = <String>[];
 
+  /// از bootstrap 100% تا این لحظه. `_proc != null` یعنی «پروسه زنده است»،
+  /// نه «مسیر آماده است»؛ پینگ/اتصال قبل از آماده‌شدن باید صبر کند، وگرنه
+  /// بلافاصله -1 (Timeout) می‌گیرد.
+  static Completer<bool>? _ready;
+
   static bool get running => _proc != null;
   static List<String> get log => List.unmodifiable(_log);
+
+  /// تا آماده‌شدن Tor (یا شکست) صبر می‌کند. اگر پروسه‌ای نیست null برمی‌گرداند
+  /// تا caller خودش start کند.
+  static Future<bool>? get ready => _proc == null ? null : _ready?.future;
 
   static String? _lib(String name) {
     final d = AndroidVpn.nativeLibDir;
@@ -71,25 +80,41 @@ class TorEngine {
     // فقط IPv6های مستنداتی را با IPv4 مستنداتیِ **متفاوت برای هر پل**
     // عوض می‌کنیم. (تعویض همه با یک آدرس مثل 1.1.1.1 اشتباه است: Tor خطوط
     // با ip:port یکسان را «conflict» می‌داند و همه را به یکی جمع می‌کند.)
-    return [for (final b in chosen) _ipv4PlaceholderLine(b)];
+    return _ipv4PlaceholderLines(chosen);
   }
 
   /// `webtunnel [2001:db8:…]:443 … url=…` → `webtunnel 192.0.2.x:443 …`
   /// با IP متفاوت برای هر خط (hash نام پل) تا Tor خطوط را یکی نکند.
-  static String _ipv4PlaceholderLine(String line) {
-    final m = RegExp(r'^(webtunnel)\s+(\[[0-9a-fA-F:]+\]|[^:\s]+):(\d+)\s+(.*)$',
-            caseSensitive: false)
-        .firstMatch(line.trim());
-    if (m == null) return line;
-    final host = m.group(2)!.replaceAll('[', '').replaceAll(']', '');
-    final isDoc6 = host.toLowerCase().startsWith('2001:db8');
-    if (!isDoc6) return line;
-    var hash = 0;
-    for (final ch in line.toLowerCase().codeUnits) {
-      hash = (hash * 31 + ch) & 0x7fffffff;
+  ///
+  /// تصادم hash هم ممکن است (از یک آدرس برای دو هویت پل شکایت می‌کند:
+  /// «learned an identity … but we already knew a different one»)، پس
+  /// آکتت در محدودهٔ این فهرست یکتا هم می‌شود.
+  static List<String> _ipv4PlaceholderLines(List<String> lines) {
+    final used = <int>{};
+    final out = <String>[];
+    for (final line in lines) {
+      final m = RegExp(r'^(webtunnel)\s+(\[[0-9a-fA-F:]+\]|[^:\s]+):(\d+)\s+(.*)$',
+              caseSensitive: false)
+          .firstMatch(line.trim());
+      final host = m == null ? '' : m.group(2)!.replaceAll('[', '').replaceAll(']', '');
+      if (m == null || !host.toLowerCase().startsWith('2001:db8')) {
+        out.add(line);
+        continue;
+      }
+      var hash = 0;
+      for (final ch in line.toLowerCase().codeUnits) {
+        hash = (hash * 31 + ch) & 0x7fffffff;
+      }
+      var octet = (hash % 254) + 1;
+      var tries = 0;
+      while (used.contains(octet) && tries < 254) {
+        octet = octet % 254 + 1;
+        tries++;
+      }
+      used.add(octet);
+      out.add('webtunnel 192.0.2.$octet:${m.group(3)} ${m.group(4)}');
     }
-    final octet = (hash % 254) + 1;
-    return 'webtunnel 192.0.2.$octet:${m.group(3)} ${m.group(4)}';
+    return out;
   }
 
   /// بالا آوردن Tor. اگر از قبل بالا باشد فوراً true برمی‌گرداند.
@@ -202,6 +227,7 @@ class TorEngine {
       socksPort = port;
 
       final done = Completer<bool>();
+      _ready = done;
       void onDone(bool ok, [String? why]) {
         if (done.isCompleted) return;
         if (!ok) lastError = why ?? _tail();
@@ -346,9 +372,18 @@ class TorEngine {
         DateTime.now().millisecondsSinceEpoch - _lastFailAt < 45000) {
       return -1;
     }
-    if (!await start(bootstrapSec: bootstrapSec)) {
-      _lastFailAt = DateTime.now().millisecondsSinceEpoch;
-      return -1;
+    // پروسه هست ولی هنوز ۱۰۰٪ نشده: به آماده‌شدنش وصل شو (نه یک پینگ زودهنگام).
+    final pending = ready;
+    if (pending != null) {
+      final ok = await pending
+          .timeout(Duration(seconds: bootstrapSec), onTimeout: () => false);
+      if (!ok) return -1;
+    }
+    if (_proc == null) {
+      if (!await start(bootstrapSec: bootstrapSec)) {
+        _lastFailAt = DateTime.now().millisecondsSinceEpoch;
+        return -1;
+      }
     }
     _lastFailAt = 0;
     final port = socksPort;

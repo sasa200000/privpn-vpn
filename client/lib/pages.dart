@@ -1270,6 +1270,9 @@ class _LocationsPageState extends State<LocationsPage> {
             } catch (_) {
               ms = -1;
             }
+            // پینگ ناموفق یعنی تونل/موتور همان لحظه سالم نیست؛ موتور را
+            // نگه ندار تا اتصال بعدی روی پروسهٔ مرده -1 بگیرد.
+            if (!Api.validPing(ms)) await VpnService.I.dropIdleEngines();
             if (ctl.cancelRequested) return;
             if (report) {
               var nm = cfgTitle(c);

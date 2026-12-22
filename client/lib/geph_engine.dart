@@ -97,10 +97,17 @@ class GephEngine {
     final key =
         '$secret|${exitConstraint ?? 'auto'}|${dryRun ? 'dry' : 'live'}';
     if (_proc != null && !dryRun) {
-      if (_runningKey == key) return true;
-      // کشور/سکرتِ دیگری لازم است: پروسهٔ قبلی با constraint قدیمی بالا
-      // مانده؛ متوقفش کن تا _startNow با کانفیگ جدید بیاید.
-      await stop();
+      if (_runningKey == key) {
+        // پروسه زنده است ولی شاید تونلش مرده باشد (auth/exit قطع شده)؛
+        // اعتماد کورکورانه به _proc باعث می‌شد اتصال بعدی روی موتور مرده
+        // بلافاصله -1 بگیرد. فقط وقتی تونل واقعاً Connected است بازاستفاده کن.
+        if (await connected()) return true;
+        await stop();
+      } else {
+        // کشور/سکرتِ دیگری لازم است: پروسهٔ قبلی با constraint قدیمی بالا
+        // مانده؛ متوقفش کن تا _startNow با کانفیگ جدید بیاید.
+        await stop();
+      }
     }
     final pending = _starting;
     if (pending != null) return pending.future;
