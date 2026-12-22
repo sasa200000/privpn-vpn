@@ -50,10 +50,10 @@ class SessionClock {
   }
 }
 
-/// آدرس تبلیغ (لینک HTML). در WebView باز می‌شود؛ روی دسکتاپ در مرورگر.
-const String kAdUrl = 'https://araplhn.org/4/afb2950ec14b8055bb3f3c43037780e0';
+/// آدرس تبلیغ (لینک HTML) از تنظیمات اپ خوانده می‌شود
+/// ([Store.adUrl])؛ در WebView باز می‌شود و روی دسکتاپ در مرورگر.
 
-/// صفحهٔ تبلیغ: تبلیغ واقعی از [kAdUrl] نمایش داده می‌شود و بعد از
+/// صفحهٔ تبلیغ: تبلیغ واقعی از [Store.adUrl] نمایش داده می‌شود و بعد از
 /// [adSec] ثانیه دکمهٔ دریافت وقت باز می‌شود.
 ///
 /// هر بار که باز شود یک تبلیغ تازه است؛ محدودیتی در تعداد دفعات نیست و
@@ -102,7 +102,7 @@ class _AdPageState extends State<AdPage> {
             }
           },
         ))
-        ..loadRequest(Uri.parse(kAdUrl));
+        ..loadRequest(Uri.parse(Store.adUrl));
       if (mounted) setState(() => _view = c);
     } catch (e) {
       if (mounted) setState(() => _viewError = '$e');
@@ -111,7 +111,7 @@ class _AdPageState extends State<AdPage> {
 
   Future<void> _openBrowser() async {
     try {
-      await launchUrl(Uri.parse(kAdUrl), mode: LaunchMode.externalApplication);
+      await launchUrl(Uri.parse(Store.adUrl), mode: LaunchMode.externalApplication);
     } catch (_) {}
   }
 
@@ -202,27 +202,113 @@ class _AdPageState extends State<AdPage> {
   Widget _adContent() {
     final view = _view;
     if (view != null) return wf.WebViewWidget(controller: view);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.campaign_rounded, color: Colors.white70, size: 56),
-          const SizedBox(height: 10),
-          const Text('تبلیغات', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
-          if (_viewError != null) ...[
-            const SizedBox(height: 6),
-            Text(_viewError!, textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white54, fontSize: 11, height: 1.5)),
-          ],
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: _openBrowser,
-            icon: const Icon(Icons.open_in_new, size: 16),
-            label: const Text('باز کردن تبلیغ در مرورگر'),
-            style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
+    // تبلیغ آنلاین در دسترس نیست (دسکتاپ یا خطای WebView): تبلیغ داخلی.
+    return const PrivpnAd();
+  }
+}
+
+/// تبلیغ داخلی Privpn: بدون اینترنت هم کار می‌کند (وقتی تبلیغ آنلاین باز
+/// نشد یا روی دسکتاپ). انیمیشن چرخان با رنگ‌های رقص نور و جمله‌های کوتاه
+/// که هر چند ثانیه عوض می‌شوند.
+class PrivpnAd extends StatefulWidget {
+  const PrivpnAd({super.key});
+
+  @override
+  State<PrivpnAd> createState() => _PrivpnAdState();
+}
+
+class _PrivpnAdState extends State<PrivpnAd> with SingleTickerProviderStateMixin {
+  static const _msgs = <String>[
+    'Privpn VPN · سریع و بدون محدودیت',
+    'چند موتور اتصال، بهترین مسیر خودکار',
+    'با دیدن تبلیغ، وقت اتصال بیشتری بگیر',
+    'بی‌دردسر وصل شو، بی‌دردسر بمون',
+  ];
+  static const _colors = <Color>[
+    Color(0xFF29E07F), Color(0xFF33B5FF), Color(0xFF8E5BFF),
+    Color(0xFFFF4FA3), Color(0xFFFFA726),
+  ];
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(seconds: 6))..repeat();
+  int _i = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _c.addListener(() {
+      final i = (_c.value * _msgs.length).floor() % _msgs.length;
+      if (i != _i && mounted) setState(() => _i = i);
+    });
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, _) {
+        final t = _c.value;
+        final c1 = _colors[(t * _colors.length).floor() % _colors.length];
+        final c2 = _colors[((t * _colors.length).floor() + 2) % _colors.length];
+        return Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [c1.withOpacity(0.35), const Color(0xFF060B16), c2.withOpacity(0.35)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
           ),
-        ]),
-      ),
+          child: Center(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Transform.rotate(
+                angle: t * 6.2832,
+                child: Container(
+                  width: 92,
+                  height: 92,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: c1, width: 3),
+                    boxShadow: [BoxShadow(color: c2.withOpacity(0.6), blurRadius: 24)],
+                  ),
+                  child: const Icon(Icons.bolt_rounded, color: Colors.white, size: 46),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text('Privpn VPN',
+                  style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: 1)),
+              const SizedBox(height: 10),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 350),
+                child: Text(
+                  _msgs[_i],
+                  key: ValueKey<int>(_i),
+                  textDirection: TextDirection.rtl,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: c1, fontSize: 14, fontWeight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                for (var k = 0; k < _colors.length; k++)
+                  Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: _colors[(k + (_c.value * 5).floor()) % _colors.length],
+                    ),
+                  ),
+              ]),
+            ]),
+          ),
+        );
+      },
     );
   }
 }

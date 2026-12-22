@@ -2570,46 +2570,7 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  void _editName() {
-    final p = P.of(context);
-    final ctl = TextEditingController(text: Store.userName.value);
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          backgroundColor: p.card,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-          title: Text('نام شما', style: TextStyle(color: p.text, fontSize: 17, fontWeight: FontWeight.w800)),
-          content: TextField(
-            controller: ctl,
-            autofocus: true,
-            maxLength: 24,
-            style: TextStyle(color: p.text, fontSize: 16),
-            decoration: InputDecoration(
-              counterText: '',
-              hintText: 'نام شما',
-              hintStyle: TextStyle(color: p.sub.withOpacity(0.7)),
-              filled: true,
-              fillColor: p.bg,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: Text('انصراف', style: TextStyle(color: p.sub))),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: p.accent),
-              onPressed: () async {
-                if (ctl.text.trim().isNotEmpty) await Store.setUserName(ctl.text);
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: const Text('ذخیره'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+
 
   Future<void> _openGuide() async {
     final a = await showIntroPicker(context);
@@ -2777,6 +2738,64 @@ class AdvancedPage extends StatefulWidget {
 }
 
 class _AdvancedPageState extends State<AdvancedPage> {
+
+  /// ویرایش آدرس تبلیغ: هر URL یا صفحه‌ی HTML (تبلیغ فیلترشکن، انیمیشن، …)
+  /// بدون بیلد جدید. خالی کردن فیلد = بازگشت به پیش‌فرض.
+  void _editAdUrl() {
+    final p = P.of(context);
+    final ctl = TextEditingController(
+        text: Store.adUrl == Store.defaultAdUrl ? '' : Store.adUrl);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: p.card,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          title: Text('آدرس تبلیغ',
+              style: TextStyle(color: p.text, fontSize: 17, fontWeight: FontWeight.w800)),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: ctl,
+              keyboardType: TextInputType.url,
+              textDirection: TextDirection.ltr,
+              style: TextStyle(color: p.text, fontSize: 14),
+              decoration: InputDecoration(
+                hintText: Store.defaultAdUrl,
+                hintMaxLines: 1,
+                hintStyle: TextStyle(color: p.sub.withOpacity(0.5), fontSize: 11),
+                filled: true,
+                fillColor: p.bg,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                'هر لینکی بدهید (صفحه‌ی تبلیغ، بنر یا انیمیشن HTML). خالی بگذارید تا پیش‌فرض استفاده شود.',
+                style: TextStyle(color: p.sub, fontSize: 11.5, height: 1.6),
+              ),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text('انصراف', style: TextStyle(color: p.sub))),
+            FilledButton(
+              onPressed: () async {
+                await Store.setAdUrl(ctl.text);
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) {
+                  setState(() {});
+                  snack(context, 'آدرس تبلیغ ذخیره شد');
+                }
+              },
+              child: const Text('ذخیره'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
   // ---------------- پشتیبان کانفیگ‌ها روی کلودفلر ----------------
   bool _cfBusy = false;
 
@@ -3207,6 +3226,17 @@ class _AdvancedPageState extends State<AdvancedPage> {
           title: 'کپی گزارش تشخیصی',
           subtitle: 'نسخه، پلتفرم و تنظیمات برای ارسال به پشتیبانی',
           onTap: _copyDiag,
+        ),
+        STile(
+          icon: Icons.campaign_rounded,
+          iconColor: const Color(0xFFF6821F),
+          title: 'آدرس تبلیغ',
+          subtitle: Store.adUrl == Store.defaultAdUrl
+              ? 'پیش‌فرض شبکهٔ تبلیغاتی'
+              : Store.adUrl.length > 46
+                  ? '${Store.adUrl.substring(0, 46)}…'
+                  : Store.adUrl,
+          onTap: _editAdUrl,
         ),
         STile(
           icon: Icons.delete_rounded,

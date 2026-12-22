@@ -161,6 +161,28 @@ class Store {
   /// تبلیغ ممکن نیست.)
   static bool get sessionUsed => _p.getBool('session_used') ?? false;
 
+  // ------------------------------------------------------------ تبلیغات
+  //
+  // آدرس تبلیغ از داخل اپ قابل تغییر است (تنظیمات) تا بدون بیلد جدید
+  // بشود محتوای دلخواه (فیلترشکن، انیمیشن، …) گذاشت. خالی = پیش‌فرض.
+  static const String defaultAdUrl =
+      'https://araplhn.org/4/afb2950ec14b8055bb3f3c43037780e0';
+
+  static String get adUrl {
+    final v = (_p.getString('ad_url') ?? '').trim();
+    return v.isEmpty ? defaultAdUrl : v;
+  }
+
+  static Future<void> setAdUrl(String v) async {
+    final t = v.trim();
+    if (t.isEmpty) {
+      await _p.remove('ad_url');
+    } else {
+      await _p.setString('ad_url', t);
+    }
+    onChanged?.call();
+  }
+
   static Future<void> extendSession() async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final base = sessionDeadline.value > now ? sessionDeadline.value : now;
