@@ -56,13 +56,17 @@ class WarpApi {
       if (res.statusCode != 200) {
         return null;
       }
-      final j = jsonDecode(body) as Map<String, dynamic>;
+      final root = jsonDecode(body) as Map<String, dynamic>;
+      // پاسخ API داخل `result` است (نه ریشه): {result: {config: {...}}}
+      final j = (root['result'] as Map<String, dynamic>?) ?? root;
       final cfg = j['config'] as Map<String, dynamic>?;
       final peers = cfg?['peers'] as List?;
       final peer = peers?.isNotEmpty == true ? peers!.first as Map : null;
       final endpoint = peer?['endpoint'] as Map?;
-      final host = '${endpoint?['host'] ?? 'engage.cloudflareclient.com'}';
-      final port = endpoint?['port'] ?? 2408;
+      // endpoint.host در API جدید خودش «host:port» است و فیلد port جدا ندارد.
+      final rawHost = '${endpoint?['host'] ?? 'engage.cloudflareclient.com'}';
+      final host = rawHost.contains(':') ? rawHost.split(':').first : rawHost;
+      final port = endpoint?['port'] ?? (rawHost.contains(':') ? int.tryParse(rawHost.split(':').last) ?? 2408 : 2408);
       final peerPub = '${peer?['public_key'] ?? ''}';
       final iface = cfg?['interface'] as Map?;
       final addrs = (iface?['addresses'] as Map?) ?? <String, dynamic>{};
