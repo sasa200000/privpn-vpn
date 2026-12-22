@@ -474,9 +474,9 @@ class WindscribeApi {
   /// `captcha` دارد (تصویر پس‌زمینه+تکه به‌صورت base64 و `top`). آن را در
   /// [pendingCaptcha] می‌گذاریم تا صفحهٔ ورود اسلایدر را نشان دهد؛ ارسال
   /// solution با همان توکن انجام می‌شود (تست زنده: بدون حل کپچا → 708).
-  static Future<void> _fetchSecureToken(String user) async {
+  static Future<void> _fetchSecureToken(String user, {bool force = false}) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (_secureToken.isNotEmpty && now - _secureTokAt < 10 * 60 * 1000) return;
+    if (!force && _secureToken.isNotEmpty && now - _secureTokAt < 10 * 60 * 1000) return;
     pendingCaptcha = null;
     try {
       // captcha_type=ascii مثل MooshVpn/wsnet: کپچای متنی (قابل نمایش و
@@ -556,28 +556,28 @@ class WindscribeApi {
       List<double>? captchaTrailY}) async {
     final startedVersion = _appVersion;
     var tried = 0;
-    var tokenRetried = false;
     while (true) {
       tried++;
       try {
-        // کلاینت‌های رسمی Windscribe قبل از /Session حتماً `secure_token` را از
-        // AuthToken/login می‌گیرند؛ بدون آن سرور با 708 جواب می‌دهد (و پشت‌سرِ
-        // زدن، محدودیت 707 هم می‌آید).
-        await _fetchSecureToken(user);
-        // کپچا لازم است اما حل داده نشده → به صفحهٔ ورود بگو اسلایدر نشان دهد.
-        // (قبلاً بي‌حل ادامه می‌دادیم و کاربر فقط «توکن نامعتبر» می‌دید.)
-        if (pendingCaptcha != null &&
-            (captchaSolution == null || captchaSolution.isEmpty)) {
-          throw pendingCaptcha!;
+        final solved = captchaSolution != null && captchaSolution.isNotEmpty;
+        // secure_token فقط همراه با جواب کپچا فرستاده می‌شود: ارسال توکنِ
+        // بی‌جواب همیشه 708 «Invalid CAPTCHA solution» می‌گیرد، در حالی که
+        // ورود ساده به بررسی رمز می‌رسد (تست زنده: رمز اشتباه → 702).
+        if (solved && _secureToken.isEmpty) {
+          await _fetchSecureToken(user, force: true);
         }
+        // چلنجِ حل‌نشده داریم → قبل از زدن /Session نشانش بده (هر تلاش
+        // سهمیهٔ محدودیت 707 را می‌سوزاند).
+        if (!solved && pendingCaptcha != null) throw pendingCaptcha!;
         final extra = <String, String>{
           'username': user.trim(),
           'password': pass,
-          if (_secureToken.isNotEmpty) 'secure_token': _secureToken,
-          if (_secureTokenSig.isNotEmpty) 'secure_token_sig': _secureTokenSig,
+          if (solved && _secureToken.isNotEmpty)
+            'secure_token': _secureToken,
+          if (solved && _secureTokenSig.isNotEmpty)
+            'secure_token_sig': _secureTokenSig,
           if (totp != null && totp.isNotEmpty) '2fa_code': totp,
-          if (captchaSolution != null && captchaSolution.isNotEmpty)
-            'captcha_solution': captchaSolution,
+          if (solved) 'captcha_solution': captchaSolution,
         };
         if (captchaTrailX != null && captchaTrailY != null) {
           final n = captchaTrailX.length < captchaTrailY.length
@@ -623,24 +623,15 @@ class WindscribeApi {
             m.contains('verification code')) {
           throw const WindscribeNeed2fa();
         }
-        // 708: کپچا/توکن لازم است. اگر حل کپچا داده نشده، دیگر بی‌حل تلاش
-        // نکن (هر تلاش هم سهمیهٔ 707 را می‌سوزاند)؛ صفحه اسلایدر نشان می‌دهد.
+        // 708: کپچا لازم است → چلنج تازه بگیر و به صفحهٔ ورود بده تا اسلایدر/
+        // کپچا را نشان دهد؛ حلقهٔ بی‌صدای توکن فقط سهمیهٔ 707 را می‌سوزاند.
         if (e.code == 708) {
-          if (captchaSolution == null || captchaSolution.isEmpty) {
-            final cap = pendingCaptcha;
-            if (cap != null) throw cap;
-            throw const WindscribeException(708,
-                'Windscribe تأیید امنیتی (کپچا) می‌خواهد — اسلایدر را کامل کن');
-          }
-          // حل داده شده ولی رد شد → توکن تازه و یک تلاشِ دوباره از صفحه
-          if (!tokenRetried) {
-            tokenRetried = true;
-            _secureToken = '';
-            _secureTokenSig = '';
-            _secureTokAt = 0;
-            pendingCaptcha = null;
-            continue;
-          }
+          await _fetchSecureToken(user, force: true);
+          final cap = pendingCaptcha;
+          if (cap != null) throw cap;
+          throw const WindscribeException(
+              708,
+              'Windscribe تأیید امنیتی (کپچا) می‌خواهد؛ چند دقیقه بعد یا با Tor/پروکسی (آی‌پی دیگر) دوباره تلاش کن');
         }
         // 1337: نسخهٔ کلاینت نامعتبر → نسخهٔ بعدی فهرست را امتحان کن
         if (e.code == 1337 && tried < _appVersions.length) {
