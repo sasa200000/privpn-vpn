@@ -15,8 +15,6 @@ import 'sfx.dart';
 import 'sim_env.dart';
 import 'app_tunnel.dart';
 import 'vpn_android.dart';
-import 'tor_engine.dart';
-import 'geph_engine.dart';
 import 'xray_config.dart';
 
 enum Phase { off, connecting, on }
@@ -856,15 +854,6 @@ class VpnService with WidgetsBindingObserver {
     _pingProcs.clear();
   }
 
-  /// موتورهایی که پینگ ناموفق دادند را می‌بندد تا اتصال بعدی روی پروسهٔ
-  /// نیمه‌مرده بازاستفاده نشود (start گپ فقط به زنده بودن پروسه اعتماد نمی‌کند،
-  /// ولی نگه‌داشتنشان حافظه و سوکت هم می‌گیرد).
-  Future<void> dropIdleEngines() async {
-    try {
-      await GephEngine.stop();
-    } catch (_) {}
-  }
-
   Future<int> relayPing(String link, {String? id}) async {
     await init();
     if (SimEnv.active) {
@@ -902,33 +891,16 @@ class VpnService with WidgetsBindingObserver {
       }
 
       final Future<int> f;
-      if (info.engine == 'tor') {
-        // پینگ فقط «آیا از این مسیر اینترنت داریم» را می‌سنجد؛ گروه پل‌ها فقط
-        // برای اتصال واقعی مهم است. قبلاً اینجا setGroup زده می‌شد و چون
-        // هر کانفیگ گروه خودش را دارد، setGroup پروسهٔ Tor را برای هر
-        // کانفیگ stop و دوباره bootstrap می‌کرد (تا ۱۱۰ ثانیه هر بار) و
-        // همهٔ کانفیگ‌ها Timeout می‌شدند.
-        f = Platform.isAndroid ? TorEngine.delay() : Future<int>.value(-1);
-      } else if (info.engine == 'geph') {
-        final secret = '${info.outbound?['secret'] ?? ''}';
-        f = Platform.isAndroid && secret.isNotEmpty
-            ? GephEngine.start(
-                secret: secret,
-                bootstrapSec: 60,
-                exitConstraint: info.outbound?['exit_constraint'])
-                .then((ok) => ok ? GephEngine.delay(timeoutSec: 12) : -1)
-            : Future<int>.value(-1);
+      if ((_desktop || Platform.isAndroid) && info.engine == 'singbox') {
+        f = _sbDelay(link);
       } else if (info.engine != 'xray') {
-
-        f = (_desktop || Platform.isAndroid) && info.engine == 'singbox' ? _sbDelay(link) : Future<int>.value(-1);
+        f = Future<int>.value(-1);
       } else {
-
         f = Platform.isAndroid ? _android.delay(link, info.outbound!, dns: _dnsXray()) : (_desktop ? _winDelay(link) : Future<int>.value(-1));
       }
 
-      // تایم‌اوت بیرونی: sing-box تا ~۱۷ ثانیه، Tor تا ~۱۱۴ ثانیه (۱۲ خواندن پل + ۹۰ بالا آمدن + ۱۲ پروکسی)
-      // کار می‌کنند؛ ۱۴ ثانیه همیشه زودتر می‌رسید و پینگ حتی با هسته‌ی سالم -1 می‌شد.
-      final budget = useGate ? 28 : (info.engine == 'singbox' ? 24 : (info.engine == 'geph' ? 80 : (info.engine == 'tor' ? 140 : 14)));
+      // تایم‌اوت بیرونی: sing-box ~۱۷ ثانیه، xray ۱۴ ثانیه.
+      final budget = useGate ? 28 : (info.engine == 'singbox' ? 24 : 14);
       ms = await f.timeout(Duration(seconds: budget), onTimeout: () => -1);
     } catch (_) {
       ms = -1;
@@ -1019,38 +991,13 @@ class VpnService with WidgetsBindingObserver {
   /// و مسیر فعلی کتابخانه‌ها که بعد از هر آپدیت عوض می‌شود).
   String get androidDiag {
     if (!Platform.isAndroid) return 'desktop';
-    return 'vpn=${status.value.phase} • '
-        'tor=${TorEngine.running ? 'up:${TorEngine.socksPort}' : 'down'}';
+    return 'vpn=${status.value.phase}';
   }
 
   Future<String?> _attemptCore(Map<String, dynamic> cfg) async {
     final link = '${cfg['link']}';
     final info = parseLink(link);
     if (info.outbound == null) return 'bad_link';
-    // Tor با گروه مربوطه بالا میآید (پلهای متفاوت برای هر کانفیگ) سپس پینگ/اتصال.
-    final group = '${info.outbound?['group'] ?? ''}';
-    if (info.engine == 'tor' && group.isNotEmpty) await TorEngine.setGroup(group);
-    _protocol = info.protocol;
-    _transport = info.transport;
-    if (!Cores.allows(link)) return 'core_disabled';
-    if (info.engine == 'amneziawg') return 'awg_unsupported';
-    if (info.engine == 'tor') {
-      if (Platform.isAndroid) return _attemptTor(cfg);
-      return 'core_missing';
-    }
-    if (info.engine == 'geph') {
-      if (Platform.isAndroid) {
-        // secret داخل لینک است (geph://SECRET[@CC]#name)، نه داخل ردیف کانفیگ.
-        // قبلاً cfg['secret'] خوانده می‌شد که همیشه خالی بود → bad_link.
-        final patched = <String, dynamic>{
-          ...cfg,
-          'secret': '${info.outbound?['secret'] ?? ''}',
-          'exit_constraint': info.outbound?['exit_constraint'],
-        };
-        return _attemptGeph(patched);
-      }
-      return 'core_missing';
-    }
     if (info.engine != 'xray') {
       if (info.engine == 'singbox' && Platform.isAndroid) return _attemptSingboxAndroid(cfg, link);
       if (info.engine == 'singbox' && _desktop) return _attemptSingbox(link);
@@ -1464,136 +1411,7 @@ class VpnService with WidgetsBindingObserver {
     }
     return null;
   }
-
-  /// اتصال با موتور Tor + WebTunnel: بالا آوردن پروسه‌ی libtor.so، تست واقعی از
-  /// داخل تونل، بعد زنجیره‌ی Xray VPN ← SOCKS محلیِ Tor (chainConfig outbound socks دارد).
-  Future<String?> _attemptTor(Map<String, dynamic> cfg) async {
-    _step(2, StepPhase.run, 'در حال بالا آوردن Tor (WebTunnel)...');
-    note.value = 'در حال بالا آوردن Tor...';
-    final up = await TorEngine.start(onLog: _alog, bootstrapSec: 110);
-    if (!up) {
-      lastError = TorEngine.lastError;
-      return 'core_failed';
-    }
-    final socks = TorEngine.socksPort;
-    _step(2, StepPhase.done, 'Tor متصل شد • SOCKS $socks');
-    if (_cancel) {
-      await TorEngine.stop();
-      return _cancelCode();
-    }
-
-    note.value = 'در حال تست مسیر Tor...';
-    final ms = await TorEngine.delay(timeoutSec: 10);
-    if (!Api.validPing(ms)) {
-      await TorEngine.stop();
-      lastError = TorEngine.log.join(' | ');
-      return 'tunnel_no_internet';
-    }
-    _step(2, StepPhase.done, 'پینگ Tor: ${ms}ms');
-    if (_cancel) {
-      await TorEngine.stop();
-      return _cancelCode();
-    }
-
-    _step(3, StepPhase.run, 'در حال اتصال...');
-    bool ok;
-    _askingPermission = true;
-    try {
-      ok = await _android.startChain(cfgTitle(cfg), socks);
-    } finally {
-      await Future.delayed(const Duration(milliseconds: 400));
-      _askingPermission = false;
-    }
-    if (!ok) {
-      await TorEngine.stop();
-      return 'permission';
-    }
-    if (!await _waitOn(const Duration(seconds: 10))) {
-      await TorEngine.stop();
-      return 'timeout';
-    }
-    var pm = -1;
-    for (var k = 0; k < 3 && !_cancel; k++) {
-      pm = await Api.reachMs(proxy: '127.0.0.1:10809', timeout: 6);
-      if (pm >= 1 && pm <= 8000) break;
-      await Future.delayed(const Duration(milliseconds: 500));
-    }
-    if (pm < 1 || pm > 8000) {
-      lastError = TorEngine.log.join(' | ');
-      await TorEngine.stop();
-      return 'chain_failed';
-    }
-    return null;
-  }
-
-  Future<String?> _attemptGeph(Map<String, dynamic> cfg) async {
-    _step(2, StepPhase.run, 'در حال بالا آوردن Geph...');
-    note.value = 'در حال بالا آوردن Geph...';
-    final secret = '${cfg['secret'] ?? ''}';
-    if (secret.isEmpty) {
-      lastError = 'کد حساب Geph وارد نشده — از صفحهٔ Geph حساب رایگان بساز';
-      return 'bad_link';
-    }
-    final up = await GephEngine.start(
-        secret: secret,
-        bootstrapSec: 60,
-        exitConstraint: cfg['exit_constraint']);
-    if (!up) {
-      lastError = GephEngine.lastError;
-      return 'core_failed';
-    }
-    final socks = GephEngine.socksPort;
-    _step(2, StepPhase.done, 'Geph متصل شد • SOCKS $socks');
-    if (_cancel) {
-      await GephEngine.stop();
-      return _cancelCode();
-    }
-
-    note.value = 'در حال تست مسیر Geph...';
-    final ms = await GephEngine.delay(timeoutSec: 12);
-    if (!Api.validPing(ms)) {
-      await GephEngine.stop();
-      lastError = GephEngine.log.join(' | ');
-      return 'tunnel_no_internet';
-    }
-    _step(2, StepPhase.done, 'پینگ Geph: ${ms}ms');
-    if (_cancel) {
-      await GephEngine.stop();
-      return _cancelCode();
-    }
-
-    _step(3, StepPhase.run, 'در حال اتصال...');
-    bool ok;
-    _askingPermission = true;
-    try {
-      ok = await _android.startChain(cfgTitle(cfg), socks);
-    } finally {
-      await Future.delayed(const Duration(milliseconds: 400));
-      _askingPermission = false;
-    }
-    if (!ok) {
-      await GephEngine.stop();
-      return 'permission';
-    }
-    if (!await _waitOn(const Duration(seconds: 10))) {
-      await GephEngine.stop();
-      return 'timeout';
-    }
-    var pm = -1;
-    for (var k = 0; k < 3 && !_cancel; k++) {
-      pm = await Api.reachMs(proxy: '127.0.0.1:10809', timeout: 6);
-      if (pm >= 1 && pm <= 8000) break;
-      await Future.delayed(const Duration(milliseconds: 500));
-    }
-    if (pm < 1 || pm > 8000) {
-      lastError = GephEngine.log.join(' | ');
-      await GephEngine.stop();
-      return 'chain_failed';
-    }
-    return null;
-  }
-
-  Future<String?> _attemptWindows(String link) async {
+Future<String?> _attemptWindows(String link) async {
     var last = 'no_internet';
     for (final profile in const [2, 3, 1]) {
       if (_cancel) return _cancelCode();
@@ -1811,7 +1629,6 @@ class VpnService with WidgetsBindingObserver {
     if (Platform.isAndroid) {
       await _android.stop();
       await _killSb();
-      await TorEngine.stop();
       await Future.delayed(const Duration(milliseconds: 400));
       if (_connecting) status.value = const VpnStatus(Phase.connecting);
     } else if (_desktop) {
@@ -1835,7 +1652,6 @@ class VpnService with WidgetsBindingObserver {
     if (Platform.isAndroid) {
       await _android.stop();
       await _killSb();
-      await TorEngine.stop();
       _afterDisconnected();
     } else if (_desktop) {
       final p = _proc;

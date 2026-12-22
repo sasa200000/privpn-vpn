@@ -18,20 +18,12 @@ import 'connect_glass.dart';
 import 'sim_env.dart';
 import 'connect_globe.dart';
 import 'dot_map.dart';
-import 'proton/proton_api.dart';
-import 'proton/proton_login_page.dart';
-import 'windscribe/windscribe_api.dart';
-import 'windscribe/windscribe_login_page.dart';
-import 'windscribe/windscribe_signup_page.dart';
-import 'geph_page.dart';
 import 'geo_atlas.dart';
 import 'fx_backdrop.dart';
 import 'light_dance.dart';
 import 'privpn_logo.dart';
 import 'sfx.dart';
 import 'store.dart';
-import 'tor_bridges.dart';
-import 'tor_engine.dart';
 import 'traffic_card.dart';
 import 'update_page.dart';
 import 'vpn_service.dart';
@@ -344,8 +336,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Future<void> _boot() async {
     await VpnService.I.init();
     unawaited(GeoAtlas.preload());
-    // ورود خودکار به Proton (اگر بعد از ثبت‌نام ذخیره شده باشد) — بی‌صدا
-    unawaited(_protonAutoLogin());
     if (Store.getBool('autoConnect', false)) {
       try {
         await Api.sync().timeout(const Duration(seconds: 8));
@@ -369,24 +359,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   /// ورود بی‌صدا به Proton و Windscribe هنگام باز شدن برنامه (اگر کاربر
   /// «ورود خودکار» را روشن کرده باشد). اگر مسدود بودن مسیر جلویش را بگیرد
   /// بی‌صدا نادیده گرفته می‌شود و ورود دستی از صفحهٔ موتورها انجام می‌شود.
-  Future<void> _protonAutoLogin() async {
-    try {
-      final n = await ProtonApi.autoLogin();
-      if (n != null && mounted) {
-        snack(context, 'ورود خودکار به Proton — $n کانفیگ اضافه شد');
-      }
-    } catch (_) {
-      // بی‌صدا رد می‌شود؛ خطای ورود دستی در صفحهٔ خودش نمایش داده می‌شود
-    }
-    try {
-      final n = await WindscribeApi.autoLogin();
-      if (n != null && mounted) {
-        snack(context, 'ورود خودکار به Windscribe — $n کانفیگ اضافه شد');
-      }
-    } catch (_) {
-      // بی‌صدا رد می‌شود
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1174,10 +1146,6 @@ class _LocationsPageState extends State<LocationsPage> {
     }
     VpnService.I.pingCacheRev.addListener(_onPingCache);
     unawaited(VpnService.I.startBackgroundPing());
-    // پلهای Tor موقع باز شدن بهروز میشوند؛ اگر منبع در دسترس نباشد همان کش/فایل داخلی میماند.
-    unawaited(TorBridges.load().then((_) {
-      if (mounted && VpnService.I.pingCache.isEmpty) setState(() {});
-    }));
   }
 
   /// تست پینگ پس‌زمینه (یا تست دستیِ صفحه‌های دیگر) که تمام شد، عدد تازه نمایش داده شود.
@@ -1270,10 +1238,8 @@ class _LocationsPageState extends State<LocationsPage> {
             } catch (_) {
               ms = -1;
             }
-            // پینگ ناموفق یعنی تونل/موتور همان لحظه سالم نیست؛ موتور را
-            // نگه ندار تا اتصال بعدی روی پروسهٔ مرده -1 بگیرد.
-            if (!Api.validPing(ms)) await VpnService.I.dropIdleEngines();
-            if (ctl.cancelRequested) return;
+            // پینگ ناموفق یعنی تونل همان لحظه سالم نیست.
+                        if (ctl.cancelRequested) return;
             if (report) {
               var nm = cfgTitle(c);
               if (nm.length > 16) nm = nm.substring(0, 16);
@@ -2345,7 +2311,6 @@ class EnginesPage extends StatefulWidget {
 class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
   /// بعد از باز شدن صفحهٔ ثبت‌نام Proton در مرورگر، با برگشتن به اپ
   /// صفحهٔ ورود خودکار باز شود (ثبت‌نام کردی ← ورود بدون قدم دستی).
-  bool _afterSignup = false;
 
   @override
   void initState() {
@@ -2361,251 +2326,20 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _afterSignup && mounted) {
-      _afterSignup = false;
-      _goProtonLogin();
-    }
+    if (state == AppLifecycleState.resumed && mounted) setState(() {});
   }
 
-  /// چند کانفیگ Tor: هر گروه پل‌های جداگانه ای می‌زند.
-  /// فهرست گروه‌ها و تعداد در `TorBridges.groups` / `TorBridges.groupCount()` است
-  /// (پیشفرض ۶ گروه؛ ساخت خودکار هم بعد از نصب/به‌روزرسانی انجام می‌شود).
-  Future<void> _addTor({bool refresh = false}) async {
-    // دکمهٔ «افزودن کانفیگها» یعنی کاربر Tor می‌خواهد؛ حذف دستی را لغو کن.
-    await Store.setBool('tor_off', false);
-    await TorBridges.load(force: refresh);
-    final count = TorBridges.groupCount().clamp(1, TorBridges.groups.length);
-    final added = <String>[];
-    // تعداد انتخابی باید همیشه اعمال شود: کم شدن ۲۰ ← ۶ گروههای اضافی را
-    // حذف میکند و زیاد شدن ۶ ← ۲۰ گروههای جدید را میسازد (قبلاً فقط «اضافه»
-    // میشد و کاربر هیچوقت از ۶ کانفیگ بیشتر نمیدید).
-    final want = <String>{
-      for (final g in TorBridges.groups.take(count)) 'tor://${g.key}#${g.name}',
-    };
-    var removed = 0;
-    for (final c in List<Map<String, dynamic>>.from(Store.customConfigs)) {
-      final id = '${c['id']}';
-      final link = '${c['link']}';
-      if (!id.startsWith('custom-tor-')) continue;
-      if (link.startsWith('tor://') && !want.contains(link)) {
-        await Store.removeCustom(id);
-        removed++;
-      }
-    }
-    for (final g in TorBridges.groups.take(count)) {
-      final link = 'tor://${g.key}#${g.name}';
-      if (Store.customConfigs.any((e) => '${e['link']}' == link)) continue;
-      await Store.addCustom(<String, dynamic>{
-        'id': 'custom-tor-${g.key}',
-        'name': g.name,
-        'quotaGb': 0,
-        'expires': '',
-        'link': link,
-        'protocol': 'tor',
-        'transport': 'tcp',
-        'country': 'Tor Network',
-        'code': '',
-      });
-      added.add(g.name);
-    }
-    if (mounted) {
-      final tail = [
-        if (added.isNotEmpty) '${added.length} کانفیگ اضافه شد',
-        if (removed > 0) '$removed کانفیگ اضافی حذف شد',
-      ].join(' • ');
-      snack(context, refresh
-          ? 'پلها تازه شدند (${TorBridges.lastCount} پل) • ${tail.isEmpty ? 'تعداد کانفیگها به $count رسید' : tail}'
-          : tail.isEmpty ? 'کانفیگهای Tor با تعداد $count درست است' : 'تعداد $count کانفیگ Tor — $tail');
-    }
-  }
 
-  // ------------------------------------------------ Proton VPN (اکانت + کانفیگ)
-  bool _busyProton = false;
 
-  Future<void> _goProtonLogin() async {
-    final n = await Navigator.push<dynamic>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ProtonLoginPage(
-          // دکمهٔ «پروکسی» داخل صفحهٔ ورود، مستقیم صفحهٔ پروکسی را باز می‌کند
-          onOpenProxy: () async {
-            await Navigator.push<void>(context,
-                MaterialPageRoute(builder: (_) => const AdvancedPage()));
-          },
-        ),
-      ),
-    );
-    if (!mounted) return;
-    setState(() {});
-    if (n is int) {
-      snack(context, '$n کانفیگ Proton اضافه شد');
-      // بعد از ورود موفق، لیست عمومی را هم دوباره بگیر تا کانفیگهای تازه
-      // مربوط به اکانت واردشده فوراً ظاهر شوند.
-      unawaited(AutoConfigSync.run());
-    }
-  }
 
-  Future<void> _fetchProton() async {
-    setState(() => _busyProton = true);
-    try {
-      final n = await ProtonApi.fetchConfigs();
-      if (mounted) snack(context, '$n کانفیگ Proton دریافت شد');
-    } catch (e) {
-      if (mounted) snack(context, '$e');
-    } finally {
-      if (mounted) setState(() => _busyProton = false);
-    }
-  }
 
-  Future<void> _protonLogout() async {
-    await ProtonApi.logout();
-    if (mounted) setState(() {});
-  }
 
-  /// حذف همهٔ کانفیگ‌های ساخته‌شدهٔ یک موتور (`proton-` / `windscribe-` / `geph-`).
-  Future<void> _purgeProvider(String prefix, String label) async {
-    final p = P.of(context);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: p.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text('حذف کانفیگ‌های $label',
-            style: TextStyle(color: p.text, fontSize: 16, fontWeight: FontWeight.bold)),
-        content: Text(
-            'همهٔ کانفیگ‌های ساخته‌شدهٔ $label حذف شوند؟ بعداً با «دریافت کانفیگ‌ها» دوباره ساخته می‌شوند.',
-            style: TextStyle(color: p.sub, fontSize: 13, height: 1.6)),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('انصراف')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('حذف'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    final n = await Store.removeByPrefix(prefix);
-    if (!mounted) return;
-    setState(() {});
-    snack(context, n == 0 ? 'کانفیگی برای حذف نبود' : '$n کانفیگ $label حذف شد');
-  }
-
-  /// حذف همهٔ کانفیگ‌های Tor. `tor_off` می‌گذارد تا `ensureConfigs`
-  /// (که بعد از نصب/به‌روزرسانی خودش کانفیگ‌ها را می‌سازد) آنها را
-  /// برنگرداند؛ «افزودن کانفیگها» این پرچم را پاک می‌کند.
-  Future<void> _purgeTor() async {
-    final p = P.of(context);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: p.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text('حذف کانفیگ‌های Tor',
-            style: TextStyle(color: p.text, fontSize: 16, fontWeight: FontWeight.bold)),
-        content: Text(
-            'همهٔ کانفیگ‌های Tor حذف شوند؟ با دکمهٔ «افزودن کانفیگها» دوباره ساخته می‌شوند.',
-            style: TextStyle(color: p.sub, fontSize: 13, height: 1.6)),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('انصراف')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('حذف'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    await Store.setBool('tor_off', true);
-    final n = await Store.removeByPrefix('custom-tor-');
-    if (!mounted) return;
-    setState(() {});
-    snack(context, n == 0 ? 'کانفیگی برای حذف نبود' : '$n کانفیگ Tor حذف شد');
-  }
 
   // ------------------------------------------------- Windscribe (اکانت)
-  bool _busyWs = false;
 
-  Future<void> _goWsLogin() async {
-    final n = await Navigator.push<dynamic>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => WindscribeLoginPage(
-          onOpenProxy: () async {
-            await Navigator.push<void>(context,
-                MaterialPageRoute(builder: (_) => const AdvancedPage()));
-          },
-        ),
-      ),
-    );
-    if (!mounted) return;
-    setState(() {});
-    if (n is int) {
-      snack(context, '$n کانفیگ Windscribe اضافه شد');
-      unawaited(AutoConfigSync.run());
-    }
-  }
 
-  Future<void> _fetchWs() async {
-    setState(() => _busyWs = true);
-    try {
-      final n = await WindscribeApi.fetchConfigs();
-      if (mounted) snack(context, '$n کانفیگ Windscribe دریافت شد');
-    } catch (e) {
-      if (mounted) snack(context, '$e');
-    } finally {
-      if (mounted) setState(() => _busyWs = false);
-    }
-  }
 
-  Future<void> _wsLogout() async {
-    await WindscribeApi.logout();
-    if (mounted) setState(() {});
-  }
 
-  Future<void> _askTorCount() async {
-    final p = P.of(context);
-    const opts = [6, 10, 15, 20];
-    final current = TorBridges.groupCount();
-    var pick = opts.contains(current) ? current : 6;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: p.card,
-        title: Text('تعداد کانفیگ Tor', style: TextStyle(color: p.text, fontSize: 16, fontWeight: FontWeight.w800)),
-        content: StatefulBuilder(builder: (ctx, setState) => Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('هر کانفیگ از گروه پل متفاوتی استفاده میکند؛ هرچه بیشتر، مسیرهای متنوع‌تر. پیشنهاد: ۶ کانفیگ.', style: TextStyle(color: p.sub, fontSize: 12.5, height: 1.6)),
-            const SizedBox(height: 14),
-            for (final n in opts)
-              RadioListTile<int>(
-                value: n, groupValue: pick, activeColor: p.accent,
-                onChanged: (v) => setState(() => pick = v ?? pick),
-                title: Text('$n کانفیگ', style: TextStyle(color: p.text, fontSize: 14)),
-              ),
-          ],
-        )),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لغو')),
-          FilledButton(onPressed: () async {
-            await TorBridges.setGroupCount(pick);
-            Navigator.pop(ctx);
-            await _addTor(refresh: true);
-          }, child: const Text('ذخیره و اضافه کردن')),
-        ],
-      ),
-    );
-  }
 
   Widget _chip(P p, String s) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
@@ -2665,324 +2399,6 @@ class _EnginesPageState extends State<EnginesPage> with WidgetsBindingObserver {
         body: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
           children: [
-            // ---------- موتور Tor + WebTunnel ----------
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: p.card,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: const Color(0xFF3D7BFF).withOpacity(0.45)),
-              ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF3D7BFF)),
-                    child: const Icon(Icons.public, color: Colors.white, size: 22),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Tor + WebTunnel (ضد فیلتر)', style: TextStyle(color: p.text, fontSize: 15.5, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 2),
-                      Text('با پل‌های WebTunnel از فیلترینگ عبور می‌کند؛ بدون تنظیم، رایگان و بدون حساب.',
-                          style: TextStyle(color: p.sub, fontSize: 11.5, height: 1.5)),
-                    ]),
-                  ),
-                ]),
-                const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(child: SizedBox(height: 46, child: FilledButton(
-                    onPressed: _addTor,
-                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF3D7BFF), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                    child: const Text('افزودن کانفیگها', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-                  ))),
-                  const SizedBox(width: 8),
-                  Expanded(child: SizedBox(height: 46, child: OutlinedButton(
-                    onPressed: _askTorCount,
-                    style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF7FB2FF), side: const BorderSide(color: Color(0xFF3D7BFF)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                    child: const Text('تعداد / تازه کردن پلها', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
-                  ))),
-                ]),
-                const SizedBox(height: 2),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
-                    onPressed: _purgeTor,
-                    icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Colors.redAccent),
-                    label: const Text('حذف همهٔ کانفیگ‌های Tor',
-                        style: TextStyle(color: Colors.redAccent, fontSize: 12.5)),
-                  ),
-                ),
-              ]),
-            ),
-            // ---------- Proton VPN (اکانت + کانفیگ WireGuard) ----------
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: p.card,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: const Color(0xFF8B5CF6).withOpacity(0.45)),
-              ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF8B5CF6)),
-                    child: const Icon(Icons.verified_user, color: Colors.white, size: 22),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Proton VPN (با اکانت خودت)', style: TextStyle(color: p.text, fontSize: 15.5, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 2),
-                      Text('ثبت‌نام رایگان، وارد شو؛ کانفیگ‌های WireGuardِ بهترین سرورها خودکار ساخته و اضافه می‌شوند.',
-                          style: TextStyle(color: p.sub, fontSize: 11.5, height: 1.5)),
-                    ]),
-                  ),
-                ]),
-                const SizedBox(height: 12),
-                // تعداد کانفیگ: ۶ / ۱۰ / ۱۵ / ۲۰ (ذخیره میشود و بعد از ورود اعمال میشود)
-                Wrap(
-                  spacing: 6,
-                  children: [
-                    const Text('تعداد کانفیگ:',
-                        style: TextStyle(color: Color(0xFFC4B5FD), fontSize: 12, fontWeight: FontWeight.w700)),
-                    for (final n in ProtonApi.configCounts)
-                      ChoiceChip(
-                        label: Text('$n', style: const TextStyle(fontSize: 12)),
-                        selected: ProtonApi.configCount == n,
-                        onSelected: (_) async {
-                          await ProtonApi.setConfigCount(n);
-                          if (mounted) setState(() {});
-                          if (!mounted) return;
-                          // انتخاب بلافاصله اعمال شود: اگر ورود شده باشد همین
-                          // حالا کانفیگ‌ها با همین تعداد ساخته می‌شوند.
-                          if (ProtonApi.session == null) {
-                            snack(context,
-                                'تعداد کانفیگ روی $n تنظیم شد — بعد از ورود اعمال می‌شود');
-                          } else {
-                            snack(context, 'دریافت $n کانفیگ Proton…');
-                            await _fetchProton();
-                          }
-                        },
-                        selectedColor: const Color(0xFF8B5CF6),
-                        backgroundColor: const Color(0xFF141A28),
-                        labelStyle: const TextStyle(color: Colors.white),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (ProtonApi.session == null)
-                  Row(children: [
-                    Expanded(child: SizedBox(height: 46, child: FilledButton(
-                      onPressed: () async {
-                        // مرورگر باز می‌شود؛ با برگشتن به اپ، صفحهٔ ورود خودکار
-                        _afterSignup = true;
-                        final opened = await startProtonSignUp(context);
-                        if (!opened && mounted) _afterSignup = false;
-                      },
-                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF8B5CF6), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                      child: const Text('ثبت‌نام رایگان', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-                    ))),
-                    const SizedBox(width: 8),
-                    Expanded(child: SizedBox(height: 46, child: OutlinedButton(
-                      onPressed: _goProtonLogin,
-                      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFC4B5FD), side: const BorderSide(color: Color(0xFF8B5CF6)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                      child: const Text('ورود با اکانت', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
-                    ))),
-                  ])
-                else ...[
-                  Row(children: [
-                    Expanded(child: SizedBox(height: 46, child: FilledButton(
-                      onPressed: _busyProton ? null : _fetchProton,
-                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF8B5CF6), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                      child: _busyProton
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : const Text('دریافت کانفیگ‌ها', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-                    ))),
-                    const SizedBox(width: 8),
-                    Expanded(child: SizedBox(height: 46, child: OutlinedButton(
-                      onPressed: _protonLogout,
-                      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFF87171), side: const BorderSide(color: Color(0xFF7F1D1D)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                      child: const Text('خروج از حساب', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
-                    ))),
-                  ]),
-                  const SizedBox(height: 8),
-                  Text('ورود شده: ${ProtonApi.username}', style: const TextStyle(color: Color(0xFFC4B5FD), fontSize: 12)),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      onPressed: () => _purgeProvider('proton-', 'Proton'),
-                      icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Colors.redAccent),
-                      label: const Text('حذف همهٔ کانفیگ‌های ساخته‌شدهٔ Proton',
-                          style: TextStyle(color: Colors.redAccent, fontSize: 12.5)),
-                    ),
-                  ),
-                ],
-              ]),
-            ),
-            // ---------- Windscribe (اکانت + کانفیگ WireGuard) ----------
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: p.card,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: const Color(0xFF22C55E).withOpacity(0.45)),
-              ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF16A34A)),
-                    child: const Icon(Icons.wifi_tethering, color: Colors.white, size: 22),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('Windscribe (با اکانت خودت)', style: TextStyle(color: p.text, fontSize: 15.5, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 2),
-                      Text('ثبت‌نام رایگان، وارد شو؛ کانفیگ‌های WireGuardِ سرورهای رایگان خودکار ساخته و اضافه می‌شوند.',
-                          style: TextStyle(color: p.sub, fontSize: 11.5, height: 1.5)),
-                    ]),
-                  ),
-                ]),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 6,
-                  children: [
-                    const Text('تعداد کانفیگ:',
-                        style: TextStyle(color: Color(0xFF86EFAC), fontSize: 12, fontWeight: FontWeight.w700)),
-                    for (final n in WindscribeApi.configCounts)
-                      ChoiceChip(
-                        label: Text('$n', style: const TextStyle(fontSize: 12)),
-                        selected: WindscribeApi.configCount == n,
-                        onSelected: (_) async {
-                          await WindscribeApi.setConfigCount(n);
-                          if (mounted) setState(() {});
-                          if (!mounted) return;
-                          if (!WindscribeApi.loggedIn) {
-                            snack(context,
-                                'تعداد کانفیگ روی $n تنظیم شد — بعد از ورود اعمال می‌شود');
-                          } else {
-                            snack(context, 'دریافت $n کانفیگ Windscribe…');
-                            await _fetchWs();
-                          }
-                        },
-                        selectedColor: const Color(0xFF16A34A),
-                        backgroundColor: const Color(0xFF141A28),
-                        labelStyle: const TextStyle(color: Colors.white),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (!WindscribeApi.loggedIn)
-                  Row(children: [
-                    Expanded(child: SizedBox(height: 46, child: FilledButton(
-                      onPressed: () async {
-                        // ثبت‌نام داخل اپ؛ ایمیل/رمز ذخیره و ورود خودکار می‌شود
-                        final n = await startWindscribeSignUp(context);
-                        if (!mounted) return;
-                        setState(() {});
-                        if (n != null) {
-                          snack(context, '$n کانفیگ Windscribe اضافه شد');
-                          unawaited(AutoConfigSync.run());
-                        }
-                      },
-                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                      child: const Text('ثبت‌نام رایگان', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-                    ))),
-                    const SizedBox(width: 8),
-                    Expanded(child: SizedBox(height: 46, child: OutlinedButton(
-                      onPressed: _goWsLogin,
-                      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF86EFAC), side: const BorderSide(color: Color(0xFF22C55E)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                      child: const Text('ورود با اکانت', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
-                    ))),
-                  ])
-                else ...[
-                  Row(children: [
-                    Expanded(child: SizedBox(height: 46, child: FilledButton(
-                      onPressed: _busyWs ? null : _fetchWs,
-                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                      child: _busyWs
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : const Text('دریافت کانفیگ‌ها', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-                    ))),
-                    const SizedBox(width: 8),
-                    Expanded(child: SizedBox(height: 46, child: OutlinedButton(
-                      onPressed: _wsLogout,
-                      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFF87171), side: const BorderSide(color: Color(0xFF7F1D1D)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                      child: const Text('خروج از حساب', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
-                    ))),
-                  ]),
-                  const SizedBox(height: 8),
-                  Text('ورود شده: ${WindscribeApi.session?.username ?? ''}', style: const TextStyle(color: Color(0xFF86EFAC), fontSize: 12)),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      onPressed: () => _purgeProvider('windscribe-', 'Windscribe'),
-                      icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Colors.redAccent),
-                      label: const Text('حذف همهٔ کانفیگ‌های ساخته‌شدهٔ Windscribe',
-                          style: TextStyle(color: Colors.redAccent, fontSize: 12.5)),
-                    ),
-                  ),
-                ],
-              ]),
-            ),
-            // ---------- Geph (موتر ضدفیلتر، حساب رایگان) ----------
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: p.card,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: p.accent2.withOpacity(0.45)),
-              ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Container(
-                    width: 42, height: 42,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: p.accent2),
-                    child: const Icon(Icons.shield_outlined, color: Colors.white, size: 22),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Geph (ضد فیلترینگ)', style: TextStyle(color: p.text, fontSize: 15.5, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 2),
-                    Text('حساب رایگان بساز (بدون ایمیل) یا کد حساب موجود وارد کن، سپس کانفیگ به لیست اضافه میشود.',
-                        style: TextStyle(color: p.sub, fontSize: 11.5, height: 1.5)),
-                  ])),
-                ]),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  height: 46,
-                  child: FilledButton.icon(
-                    onPressed: () => Navigator.push(context, adaptiveRoute((_) => const GephPage())),
-                    style: FilledButton.styleFrom(backgroundColor: p.accent2, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                    icon: const Icon(Icons.shield_outlined, size: 18),
-                    label: const Text('ساخت حساب رایگان / تنظیم Geph', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
-                    onPressed: () => _purgeProvider('geph-', 'Geph'),
-                    icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Colors.redAccent),
-                    label: const Text('حذف همهٔ کانفیگ‌های ساخته‌شدهٔ Geph',
-                        style: TextStyle(color: Colors.redAccent, fontSize: 12.5)),
-                  ),
-                ),
-              ]),
-            ),
             const SizedBox(height: 16),
             Text('موتورهای در دسترس', style: TextStyle(color: p.sub, fontSize: 13, fontWeight: FontWeight.w700)),
             const SizedBox(height: 10),
@@ -3470,15 +2886,6 @@ class _AdvancedPageState extends State<AdvancedPage> {
       'syncError: ${Api.lastSyncError}',
       'libsingbox: ${VpnService.I.coreDiag}',
       'android: ${VpnService.I.androidDiag}',
-      // Tor: وضعیت پروسه + tail لاگ خودِ Tor تا علتِ خروج (مثلاً قفل
-      // DataDirectory یا خطای Bridge) در گزارش تشخیصی دیده شود.
-      'tor: running=${TorEngine.running} port=${TorEngine.socksPort} err=${TorEngine.lastError}',
-      'torLog: ${(() {
-        final tl = TorEngine.log;
-        return (tl.length > 8 ? tl.sublist(tl.length - 8) : tl)
-            .join(' | ')
-            .replaceAll('\n', ' ');
-      })()}',
       'connLog: ${(al.length > 10 ? al.sublist(al.length - 10) : al).join(' | ').replaceAll('\n', ' ')}',
     ].join('\n');
     await Clipboard.setData(ClipboardData(text: txt));
