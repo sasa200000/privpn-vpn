@@ -1181,8 +1181,15 @@ class VpnService with WidgetsBindingObserver {
       // WARP روی مسیرهای کند (Handshake اول) به بیش از ۳ ثانیه نیاز دارد.
       // کلِ این تابع باید قبل از تایم‌اوت بیرونیِ relayPing تمام شود وگرنه
       // پینگ -1 می‌خورد و پروسه‌ی sing-box یتیم می‌ماند.
-      final ms = await Api.delayVia('127.0.0.1:$hp', timeoutSec: 6)
+      var ms = await Api.delayVia('127.0.0.1:$hp', timeoutSec: 6)
           .timeout(const Duration(seconds: 8), onTimeout: () => -1);
+      if (!Api.validPing(ms)) {
+        // اولین بستهٔ WireGuard ممکن است handshake کند و گم شود؛ یک بار
+        // دیگر با مهلت بیشتر (مسیر فیلترشده کند است).
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        ms = await Api.delayVia('127.0.0.1:$hp', timeoutSec: 10)
+            .timeout(const Duration(seconds: 12), onTimeout: () => -1);
+      }
       if (!Api.validPing(ms)) _alog('پینگ sing-box: تست HTTP جواب نداد (ms=$ms) • ${sbuf.toString().trim()}');
       return ms;
     } catch (e) {
