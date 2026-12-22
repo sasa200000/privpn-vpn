@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart' as wf;
 
 import 'store.dart';
 
@@ -47,21 +50,31 @@ class SessionClock {
   }
 }
 
-/// صفحهٔ تبلیغ: کاربر ۱۰ ثانیه تبلیغ می‌بیند تا ۳۰ دقیقه وقت اضافه بگیرد.
+/// آدرس تبلیغ (لینک HTML). در WebView باز می‌شود؛ روی دسکتاپ در مرورگر.
+const String kAdUrl = 'https://araplhn.org/4/afb2950ec14b8055bb3f3c43037780e0';
+
+/// صفحهٔ تبلیغ: تبلیغ واقعی از [kAdUrl] نمایش داده می‌شود و بعد از
+/// [adSec] ثانیه دکمهٔ دریافت وقت باز می‌شود.
+///
 /// هر بار که باز شود یک تبلیغ تازه است؛ محدودیتی در تعداد دفعات نیست و
 /// وقت به مهلت فعلی اضافه می‌شود (هر چقدر تبلیغ ببیند بیشتر می‌شود).
 class AdPage extends StatefulWidget {
-  const AdPage({super.key});
+  const AdPage({super.key, this.onReward});
+
+  /// بعد از دیدن تبلیغ و زدن دکمه، وقت اضافه را ثبت می‌کند.
+  final Future<void> Function()? onReward;
 
   @override
   State<AdPage> createState() => _AdPageState();
 }
 
 class _AdPageState extends State<AdPage> {
-  static const _adSec = 10;
-  int _left = _adSec;
+  static const adSec = 10;
+  int _left = adSec;
   Timer? _t;
   bool _done = false;
+  wf.WebViewController? _view;
+  String? _viewError;
 
   @override
   void initState() {
@@ -74,6 +87,41 @@ class _AdPageState extends State<AdPage> {
         setState(() => _done = true);
       }
     });
+    if (Platform.isAndroid || Platform.isIOS) _initWebView();
+  }
+
+  void _initWebView() {
+    try {
+      final c = wf.WebViewController()
+        ..setJavaScriptMode(wf.JavaScriptMode.unrestricted)
+        ..setBackgroundColor(const Color(0xFF060B16))
+        ..setNavigationDelegate(wf.NavigationDelegate(
+          onWebResourceError: (e) {
+            if (e.isForMainFrame == true && mounted) {
+              setState(() => _viewError = e.description);
+            }
+          },
+        ))
+        ..loadRequest(Uri.parse(kAdUrl));
+      if (mounted) setState(() => _view = c);
+    } catch (e) {
+      if (mounted) setState(() => _viewError = '$e');
+    }
+  }
+
+  Future<void> _openBrowser() async {
+    try {
+      await launchUrl(Uri.parse(kAdUrl), mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+
+  Future<void> _claim() async {
+    if (widget.onReward != null) {
+      await widget.onReward!();
+    } else {
+      await Store.extendSession();
+    }
+    if (mounted) Navigator.pop(context, true);
   }
 
   @override
@@ -93,69 +141,87 @@ class _AdPageState extends State<AdPage> {
         iconTheme: IconThemeData(color: p.text),
         title: Text('وقت اضافه', style: TextStyle(color: p.text, fontWeight: FontWeight.w800, fontSize: 17)),
       ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-              height: 260,
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(children: [
+          Expanded(
+            child: Container(
               width: double.infinity,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(20),
-                gradient: const LinearGradient(colors: [Color(0xFF1D4ED8), Color(0xFF7C3AED)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                border: Border.all(color: p.border.withOpacity(0.8)),
+                color: const Color(0xFF060B16),
               ),
+              clipBehavior: Clip.antiAlias,
               child: Stack(children: [
-                Center(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.campaign_rounded, color: Colors.white, size: 64),
-                    const SizedBox(height: 12),
-                    const Text('این جای تبلیغ است', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 6),
-                    Text('اینجا بنر/ویدیوی اسپانسر نمایش داده می‌شود',
-                        style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 12.5)),
-                  ]),
-                ),
+                Positioned.fill(child: _adContent()),
                 Positioned(
                   top: 10,
                   left: 10,
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)),
-                    child: Text(_done ? 'تبلیغ تمام شد' : '$_left ثانیه', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                    decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(20)),
+                    child: Text(_done ? 'تبلیغ تمام شد' : '$_left ثانیه',
+                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
                   ),
                 ),
               ]),
             ),
-            const SizedBox(height: 16),
-            Text(
-              _done
-                  ? 'وقت اضافه آماده است — هر بار که تبلیغ ببینی ${Store.adRewardMinutes} دقیقه به ساعتت اضافه می‌شود'
-                  : 'تا پایان تبلیغ صبر کن تا ${Store.adRewardMinutes} دقیقه وقت اضافه بگیری',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: p.sub, fontSize: 13, height: 1.7),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            _done
+                ? 'وقت اضافه آماده است — هر بار که تبلیغ ببینی ${Store.adRewardMinutes} دقیقه به ساعتت اضافه می‌شود'
+                : 'تا پایان تبلیغ صبر کن تا ${Store.adRewardMinutes} دقیقه وقت اضافه بگیری',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: p.sub, fontSize: 12.5, height: 1.7),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: FilledButton(
+              onPressed: !_done ? null : _claim,
+              style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF29E07F),
+                  foregroundColor: Colors.black,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+              child: Text('دریافت ${Store.adRewardMinutes} دقیقه وقت اضافه',
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
             ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: FilledButton(
-                onPressed: !_done
-                    ? null
-                    : () async {
-                        await Store.extendSession();
-                        if (mounted) Navigator.pop(context, true);
-                      },
-                style: FilledButton.styleFrom(backgroundColor: const Color(0xFF29E07F), foregroundColor: Colors.black, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                child: Text('دریافت ${Store.adRewardMinutes} دقیقه وقت اضافه', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text('بعداً', style: TextStyle(color: p.sub)),
-            ),
-          ]),
-        ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text('بعداً', style: TextStyle(color: p.sub)),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _adContent() {
+    final view = _view;
+    if (view != null) return wf.WebViewWidget(controller: view);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.campaign_rounded, color: Colors.white70, size: 56),
+          const SizedBox(height: 10),
+          const Text('تبلیغات', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+          if (_viewError != null) ...[
+            const SizedBox(height: 6),
+            Text(_viewError!, textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white54, fontSize: 11, height: 1.5)),
+          ],
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _openBrowser,
+            icon: const Icon(Icons.open_in_new, size: 16),
+            label: const Text('باز کردن تبلیغ در مرورگر'),
+            style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
+          ),
+        ]),
       ),
     );
   }
