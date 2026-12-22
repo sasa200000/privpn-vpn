@@ -48,6 +48,8 @@ class SessionClock {
 }
 
 /// صفحهٔ تبلیغ: کاربر ۱۰ ثانیه تبلیغ می‌بیند تا ۳۰ دقیقه وقت اضافه بگیرد.
+/// هر بار که باز شود یک تبلیغ تازه است؛ محدودیتی در تعداد دفعات نیست و
+/// وقت به مهلت فعلی اضافه می‌شود (هر چقدر تبلیغ ببیند بیشتر می‌شود).
 class AdPage extends StatefulWidget {
   const AdPage({super.key});
 
@@ -127,7 +129,7 @@ class _AdPageState extends State<AdPage> {
             const SizedBox(height: 16),
             Text(
               _done
-                  ? 'وقت اضافه آماده است'
+                  ? 'وقت اضافه آماده است — هر بار که تبلیغ ببینی ${Store.adRewardMinutes} دقیقه به ساعتت اضافه می‌شود'
                   : 'تا پایان تبلیغ صبر کن تا ${Store.adRewardMinutes} دقیقه وقت اضافه بگیری',
               textAlign: TextAlign.center,
               style: TextStyle(color: p.sub, fontSize: 13, height: 1.7),
@@ -202,7 +204,8 @@ class _SessionBannerState extends State<SessionBanner> {
                 TextButton(
                   onPressed: widget.onOpenAd,
                   style: TextButton.styleFrom(foregroundColor: const Color(0xFF29E07F), padding: const EdgeInsets.symmetric(horizontal: 8)),
-                  child: Text(left == 0 ? 'افزودن وقت' : '+${Store.adRewardMinutes} دقیقه', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+                  child: Text('+${Store.adRewardMinutes} دقیقه (تبلیغ)',
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
                 ),
               ]),
             ),
