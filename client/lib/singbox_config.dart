@@ -186,7 +186,13 @@ SingboxLink? parseSingboxLink(String link) {
     if (pub.isEmpty && isWarp) pub = 'bmXOC+F1FxEMF7dy0kR59ru/dtpQH11E2QoxlOcYCU8=';
     if (priv.isEmpty || pub.isEmpty) return null;
     final warpPort = isWarp && port == 0 ? 2408 : port;
-    final addr = (q['address'] ?? q['ip'] ?? (isWarp ? '172.16.0.2/32' : '10.0.0.2/32')).split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).map((e) => e.contains('/') ? e : (e.contains(':') ? '$e/128' : '$e/32')).toList();
+    final addr = [q['address'] ?? q['ip'] ?? (isWarp ? '172.16.0.2/32' : '10.0.0.2/32'), if ((q['address6'] ?? '').isNotEmpty) q['address6']!]
+        .join(',')
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .map((e) => e.contains('/') ? e : (e.contains(':') ? '$e/128' : '$e/32'))
+        .toList();
     // پشتهٔ endpoint در sing-box (gvisor) برای bind شدن به یک آدرس محلی IPv6
     // هم نیاز دارد؛ وقتی فقط IPv4 داریم و allowed_ips شامل ::/0 است، اتصال
     // با خطای `ep.Bind(...) = bad local address | missing IPv6 local` رد
