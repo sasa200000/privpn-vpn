@@ -345,14 +345,22 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       unawaited(Api.sync());
     }
     if (Store.getBool('autoConnect', false) && Store.configs.value.isNotEmpty && mounted) {
-      final r = await ConnectGlobe.run(context, () => VpnService.I.connect(allServers: true), _errText);
-      if (!mounted) return;
-      if (r != null) {
-        _logConnFail('خانه / اتصال خودکار هنگام باز شدن برنامه', r);
-        snack(context, _errText(r));
-      } else {
-        _logConnOk('خانه / اتصال خودکار هنگام باز شدن برنامه');
-        if (Store.getBool('notif', true)) showConnPopup(context);
+      // بدون وقت، اتصال خودکار هم نباید وصل شود (وقت باید با تبلیغ گرفته شود).
+      if (!Store.sessionUsed || Store.sessionLeftSec > 0) {
+        final r = await ConnectGlobe.run(context, () => VpnService.I.connect(allServers: true), _errText);
+        if (!mounted) return;
+        if (r != null) {
+          _logConnFail('خانه / اتصال خودکار هنگام باز شدن برنامه', r);
+          snack(context, _errText(r));
+        } else {
+          _logConnOk('خانه / اتصال خودکار هنگام باز شدن برنامه');
+          if (Store.sessionLeftSec <= 0) await Store.startSession();
+          SessionClock.start(onExpire: () async {
+            if (VpnService.I.status.value.phase == Phase.on) await VpnService.I.disconnect();
+            await Store.endSession();
+          });
+          if (Store.getBool('notif', true)) showConnPopup(context);
+        }
       }
     }
   }
@@ -546,9 +554,35 @@ class _HomePageState extends State<HomePage> {
     if (mounted) setState(() {});
   }
 
+  /// اگر وقت جلسه تمام شده باشد، اتصال را رد می‌کند و صفحهٔ تبلیغ را باز
+  /// می‌کند؛ true یعنی اجازهٔ اتصال هست.
+  ///
+  /// وقتی [Store.sessionUsed] روشن است (کاربر حداقل یک بار وقت داشته)،
+  /// وقت صفر یعنی «باید تبلیغ ببیند»، نه «۳۰ دقیقهٔ تازه بگیرد».
+  Future<bool> _ensureSessionTime() async {
+    if (Store.sessionLeftSec > 0) return true;
+    if (!Store.sessionUsed) return true; // اولین اتصال: وقت خودکار شروع می‌شود
+    final ok = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const AdPage()),
+    );
+    if (!mounted) return false;
+    if (ok == true) {
+      SessionClock.start(onExpire: _onSessionExpire);
+      snack(context, '${Store.adRewardMinutes} دقیقه وقت گرفتی — حالا می‌توانی وصل شوی');
+    } else {
+      snack(context, 'بدون وقت اتصال ممکن نیست؛ برای وصل شدن، تبلیغ ببین');
+    }
+    setState(() {});
+    return ok == true;
+  }
+
   Future<void> _toggle(bool on) async {
     final v = VpnService.I;
     if (on) {
+      // بدون وقت معتبر وصل نشو: اگر وقت جلسه تمام شده (یا اصلاً ندارد و
+      // کاربر قبلاً وقت مصرف کرده)، اول تبلیغ برای گرفتن وقت بیاید.
+      if (!await _ensureSessionTime()) return;
       try {
         await FirefoxService.I.refresh();
         if (FirefoxService.I.isOn) await FirefoxService.I.disconnect();

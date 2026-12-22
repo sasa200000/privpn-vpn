@@ -154,7 +154,12 @@ class Store {
     final d = DateTime.now().add(const Duration(minutes: sessionMinutes)).millisecondsSinceEpoch;
     sessionDeadline.value = d;
     await _p.setInt('session_deadline', d);
+    await _p.setBool('session_used', true);
   }
+
+  /// آیا کاربر حداقل یک بار وقت داشته؟ (بعد از پایان وقت، اتصال بدون
+  /// تبلیغ ممکن نیست.)
+  static bool get sessionUsed => _p.getBool('session_used') ?? false;
 
   static Future<void> extendSession() async {
     final now = DateTime.now().millisecondsSinceEpoch;
