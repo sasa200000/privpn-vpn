@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api.dart';
 import '../cloud_backup.dart';
 import '../store.dart';
-import '../vpn_android_stub.dart' show AndroidVpn;
+import '../vpn_android.dart' show AndroidVpn;
 import 'core/core_api.dart';
 import 'core/models.dart';
 
