@@ -21,4 +21,9 @@ class AndroidVpn {
   Future<void> stop() async {}
 
   Future<int> delay(String link, Map<String, dynamic> outbound, {List<String> dns = const []}) async => -1;
+
+  /// نوتیفیکیشن زندهٔ اتصال فقط روی اندروید وجود دارد.
+  static Future<void> notifShow() async {}
+
+  static Future<void> notifHide() async {}
 }
