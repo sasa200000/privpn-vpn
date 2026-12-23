@@ -52,7 +52,7 @@ class AndroidVpn {
     _v2 = FlutterV2ray(onStatusChanged: (s) {
       final up = _i(s.upload);
       final down = _i(s.download);
-      final secs = int.tryParse('${s.duration}'.split(':').first) ?? 0;
+      final secs = _parseDur('${s.duration}');
       _notifUpdate(up: up, down: down, secs: secs);
       cb('${s.state}', up, down, _i(s.uploadSpeed), _i(s.downloadSpeed), '${s.duration}');
     });
@@ -60,6 +60,17 @@ class AndroidVpn {
       notificationIconResourceType: 'drawable',
       notificationIconResourceName: 'ic_stat_logo',
     );
+  }
+
+  /// «h:mm:ss» (یا «mm:ss») پلاگین → ثانیه.
+  ///
+  /// قبلاً فقط بخش اول رشته به‌عنوان ثانیه خوانده می‌شد؛ برای 00:05:30 یعنی
+  /// ۰ ثانیه و مدت در نوتیفیکیشن همیشه صفر می‌ماند.
+  static int _parseDur(String d) {
+    final parts = d.trim().split(':').map((e) => int.tryParse(e) ?? 0).toList();
+    if (parts.length == 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    if (parts.length == 2) return parts[0] * 60 + parts[1];
+    return parts.isEmpty ? 0 : parts.first;
   }
 
   // نوتیفیکیشن خودمان (دانلود/آپلود + پرچم + رقص نور): سرویس VPN پلاگین فقط
