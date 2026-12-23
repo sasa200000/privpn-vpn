@@ -50,12 +50,57 @@ class AndroidVpn {
   Future<void> init(AndroidStatusCb cb) async {
     await probeCoreDir();
     _v2 = FlutterV2ray(onStatusChanged: (s) {
-      cb('${s.state}', _i(s.upload), _i(s.download), _i(s.uploadSpeed), _i(s.downloadSpeed), '${s.duration}');
+      final up = _i(s.upload);
+      final down = _i(s.download);
+      final secs = int.tryParse('${s.duration}'.split(':').first) ?? 0;
+      _notifUpdate(up: up, down: down, secs: secs);
+      cb('${s.state}', up, down, _i(s.uploadSpeed), _i(s.downloadSpeed), '${s.duration}');
     });
     await _v2!.initializeV2Ray(
       notificationIconResourceType: 'drawable',
       notificationIconResourceName: 'ic_stat_logo',
     );
+  }
+
+  // نوتیفیکیشن خودمان (دانلود/آپلود + پرچم + رقص نور): سرویس VPN پلاگین فقط
+  // عنوان نشان می‌دهد و به‌روزرسانی‌اش نیاز به ری‌استارت سرویس دارد؛ اینجا
+  // یک کانال جدا همان id نوتیفیکیشن را هر ثانیه بازنویسی می‌کند.
+  static const MethodChannel _notif = MethodChannel('privpn/notif');
+  static int _lastUp = 0, _lastDown = 0, _lastSecs = 0;
+
+  static Future<void> _notifUpdate({int? up, int? down, int? secs}) async {
+    if (up != null) _lastUp = up;
+    if (down != null) _lastDown = down;
+    if (secs != null) _lastSecs = secs;
+    try {
+      await _notif.invokeMethod<void>('update', {
+        'title': Store.config.value == null ? 'Privpn VPN' : '${Store.config.value!['name'] ?? 'Privpn VPN'}',
+        'country': '${Store.config.value?['code'] ?? ''}',
+        'up': _lastUp,
+        'down': _lastDown,
+        'secs': _lastSecs,
+      });
+    } catch (_) {}
+  }
+
+  /// شروع نوتیفیکیشن زنده‌ی اتصال (بعد از برقراری VPN).
+  static Future<void> notifShow() async {
+    try {
+      await _notif.invokeMethod<void>('show', {
+        'title': Store.config.value == null ? 'Privpn VPN' : '${Store.config.value!['name'] ?? 'Privpn VPN'}',
+        'country': '${Store.config.value?['code'] ?? ''}',
+        'up': _lastUp,
+        'down': _lastDown,
+        'secs': _lastSecs,
+        'disconnectLabel': 'قطع اتصال',
+      });
+    } catch (_) {}
+  }
+
+  static Future<void> notifHide() async {
+    try {
+      await _notif.invokeMethod<void>('hide');
+    } catch (_) {}
   }
 
   int _i(dynamic v) => v is int ? v : int.tryParse('$v') ?? 0;

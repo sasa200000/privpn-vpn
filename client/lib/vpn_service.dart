@@ -269,6 +269,9 @@ class VpnService with WidgetsBindingObserver {
     if (state == 'CONNECTED') {
       status.value = VpnStatus(Phase.on,
           up: up, down: down, upSpeed: upSpeed, downSpeed: downSpeed, seconds: _parseDuration(duration));
+      // نوتیفیکیشن زندهٔ خودمان (دانلود/آپلود + پرچم + رقص نور) کنار نوتیفیکیشن
+      // سادهٔ پلاگین.
+      unawaited(AndroidVpn.notifShow());
       if (!_connecting && !_reported) _afterConnected(Store.config.value);
     } else if (state == 'CONNECTING') {
       if (status.value.phase != Phase.on) status.value = const VpnStatus(Phase.connecting);
@@ -405,6 +408,7 @@ class VpnService with WidgetsBindingObserver {
   void _afterDisconnected() {
     if (_connectSent && Store.getBool('haptic', true)) HapticFeedback.heavyImpact();
     _connId = '';
+    unawaited(AndroidVpn.notifHide());
     unawaited(_killSb());
     final s = status.value;
     if (_connectSent) {
