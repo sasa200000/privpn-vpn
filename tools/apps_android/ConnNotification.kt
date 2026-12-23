@@ -36,8 +36,15 @@ object ConnNotificationChannel {
     const val CHANNEL = "privpn/notif"
     const val ID = 1
 
+    /**
+     * وقتی کاربر «قطع اتصال» را از خود نوتیفیکیشن می‌زند: یک broadcast
+     * به MainActivity، که آن را به Dart (کانال `privpn/notif`، متد
+     * `disconnect`) می‌رساند تا اتصال مثل دکمه‌ی داخل اپ تمیز بسته شود.
+     */
+
     fun register(engine: FlutterEngine, context: Context) {
-        MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
+        val channel = MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL)
+        channel.setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
                     "show", "update" -> {
@@ -65,7 +72,25 @@ object ConnNotificationChannel {
                 result.error("notif_error", e.message, null)
             }
         }
+        // «قطع اتصال» در نوتیفیکیشن با broadcast می‌آید؛ آن را به Dart برسان
+        // تا اپ همان مسیر disconnect() خودش را طی کند.
+        context.registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) {
+                if (i?.action == ACTION_DISCONNECT) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        channel.invokeMethod("disconnect", null)
+                    }
+                }
+            }
+        }, android.content.IntentFilter(ACTION_DISCONNECT), Context.RECEIVER_NOT_EXPORTED)
     }
+
+    /** سرویس STOP را می‌زند: با broadcast به Dart خبر بده (MainActivity پل است). */
+    internal fun requestDisconnect(context: Context) {
+        context.sendBroadcast(Intent(ACTION_DISCONNECT).setPackage(context.packageName))
+    }
+
+    const val ACTION_DISCONNECT = "ir.dicode.privpn.DISCONNECT"
 }
 
 class ConnNotificationService : Service() {
@@ -172,6 +197,13 @@ class ConnNotificationService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.getBooleanExtra("STOP", false) == true) {
+            // «قطع اتصال» از نوتیفیکیشن: اپ باید مثل دکمه‌ی داخلش اتصال را ببندد
+            // (آمار، جلسه و UI هم به‌روز شوند)؛ خودمان فقط نوتیفیکیشن را برمی‌داریم.
+            ConnNotificationChannel.requestDisconnect(this)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         label = intent?.getStringExtra("disconnectLabel") ?: label
         handler.removeCallbacks(ticker)
         ticker.run()
@@ -197,6 +229,9 @@ class ConnNotificationService : Service() {
         val color = Color.HSVToColor(floatArrayOf(hue, 0.8f, 1f))
         val ring = ringIcon(tick, color, 96)
 
+        // آیکون بزرگ: پرچم کشور (اگر معلوم باشد) وگرنه رینگ رقص نور.
+        val large = if (country.length == 2) flagIcon(country, 96) else ring
+
         val sub = buildString {
             append("↓ ").append(fmtBytes(down))
             append("   ↑ ").append(fmtBytes(up))
@@ -218,7 +253,7 @@ class ConnNotificationService : Service() {
 
         val b = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(applicationInfo.icon)
-            .setLargeIcon(ring)
+            .setLargeIcon(large)
             .setContentTitle(title)
             .setContentText(sub)
             .setStyle(NotificationCompat.BigTextStyle().bigText(big))

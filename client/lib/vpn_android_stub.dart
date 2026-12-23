@@ -26,4 +26,12 @@ class AndroidVpn {
   static Future<void> notifShow() async {}
 
   static Future<void> notifHide() async {}
+
+  static Future<void> notifPush({
+    int? up,
+    int? down,
+    int? secs,
+    String? country,
+    String? title,
+  }) async {}
 }

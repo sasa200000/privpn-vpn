@@ -79,14 +79,47 @@ class AndroidVpn {
   static const MethodChannel _notif = MethodChannel('privpn/notif');
   static int _lastUp = 0, _lastDown = 0, _lastSecs = 0;
 
+  /// کد کشور برای پرچم نوتیفیکیشن.
+  ///
+  /// کانفیگ‌های WireGuard/Proton و WARP فیلد `code` ندارند؛ قبلاً همین باعث
+  /// می‌شد پرچم هیچ‌وقت نمایش داده نشود. مثل لیست لوکیشن‌ها از geoCache
+  /// (نتیجهٔ معکوس‌جغرافیایی هاست) هم استفاده می‌شود.
+  static String _countryCode() {
+    if (_notifCountry.length == 2) return _notifCountry;
+    final cfg = Store.config.value;
+    var code = '${cfg?['code'] ?? ''}'.trim().toUpperCase();
+    if (code.length != 2 && cfg != null) {
+      final gc = _geoCodeOf('${cfg['link'] ?? ''}');
+      if (gc.isNotEmpty) code = gc;
+    }
+    return code.length == 2 ? code : '';
+  }
+
+  /// کد کشورِ کش جغرافیایی برای یک لینک (بدون وابستگی به api.dart).
+  static String _geoCodeOf(String link) {
+    try {
+      final u = Uri.parse(link.trim());
+      final host = u.host;
+      final gc = Store.geoCache[host];
+      if (gc is List && gc.length == 2) return '${gc[1]}'.toUpperCase();
+    } catch (_) {}
+    return '';
+  }
+
+  static String _notifTitleOf() => _notifTitle.isNotEmpty
+      ? _notifTitle
+      : (Store.config.value == null
+          ? 'Privpn VPN'
+          : '${Store.config.value!['name'] ?? 'Privpn VPN'}');
+
   static Future<void> _notifUpdate({int? up, int? down, int? secs}) async {
     if (up != null) _lastUp = up;
     if (down != null) _lastDown = down;
     if (secs != null) _lastSecs = secs;
     try {
       await _notif.invokeMethod<void>('update', {
-        'title': Store.config.value == null ? 'Privpn VPN' : '${Store.config.value!['name'] ?? 'Privpn VPN'}',
-        'country': '${Store.config.value?['code'] ?? ''}',
+        'title': _notifTitleOf(),
+        'country': _countryCode(),
         'up': _lastUp,
         'down': _lastDown,
         'secs': _lastSecs,
@@ -98,8 +131,8 @@ class AndroidVpn {
   static Future<void> notifShow() async {
     try {
       await _notif.invokeMethod<void>('show', {
-        'title': Store.config.value == null ? 'Privpn VPN' : '${Store.config.value!['name'] ?? 'Privpn VPN'}',
-        'country': '${Store.config.value?['code'] ?? ''}',
+        'title': _notifTitleOf(),
+        'country': _countryCode(),
         'up': _lastUp,
         'down': _lastDown,
         'secs': _lastSecs,
@@ -113,6 +146,40 @@ class AndroidVpn {
       await _notif.invokeMethod<void>('hide');
     } catch (_) {}
   }
+
+  /// «قطع اتصال» از نوتیفیکیشن → همان مسیر دکمه‌ی داخل اپ.
+  ///
+  /// هندلر از بیرون داده می‌شود (vpn_service) تا این فایل به vpn_service
+  /// وابسته نشود (وابستگی حلقه‌ای).
+  static void notifListen(Future<void> Function() onDisconnect) {
+    if (_notifListening) return;
+    _notifListening = true;
+    _notif.setMethodCallHandler((call) async {
+      if (call.method == 'disconnect') {
+        await onDisconnect();
+      }
+      return null;
+    });
+  }
+
+  static bool _notifListening = false;
+
+  /// ارسال مستقیم آمار به نوتیفیکیشن (موتورهایی مثل Firefox که جریان
+  /// وضعیت flutter_v2ray ندارند). در دسکتاپ stub بی‌اثر است.
+  static Future<void> notifPush({
+    int? up,
+    int? down,
+    int? secs,
+    String? country,
+    String? title,
+  }) async {
+    if (country != null && country.length == 2) _notifCountry = country;
+    if (title != null) _notifTitle = title;
+    await _notifUpdate(up: up, down: down, secs: secs);
+  }
+
+  static String _notifCountry = '';
+  static String _notifTitle = '';
 
   int _i(dynamic v) => v is int ? v : int.tryParse('$v') ?? 0;
 

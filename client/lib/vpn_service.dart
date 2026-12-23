@@ -198,6 +198,8 @@ class VpnService with WidgetsBindingObserver {
     Timer.periodic(const Duration(seconds: 45), (_) => Cores.refresh());
     if (Platform.isAndroid) {
       await _android.init(_onAndroid);
+      // «قطع اتصال» از نوتیفیکیشن: همان مسیر disconnect() اپ.
+      AndroidVpn.notifListen(disconnect);
     } else if (_desktop) {
       unawaited(_cleanupDesktopStartup());
     }

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api.dart';
 import '../cloud_backup.dart';
 import '../store.dart';
+import '../vpn_android_stub.dart' show AndroidVpn;
 import 'core/core_api.dart';
 import 'core/models.dart';
 
@@ -240,12 +241,26 @@ class FirefoxService extends ChangeNotifier {
 
   void _startFast() {
     if (_fastTimer != null) return;
+    // اپ اصلی وقتی Firefox وصل است موتور خودش را بالا نمی‌آورد، پس جریان
+    // وضعیت flutter_v2ray هم چیزی برای نوتیفیکیشن نمی‌فرستد؛ همین تیک
+    // یک‌ثانیه‌ای Firefox آمارش را به نوتیفیکیشن می‌دهد (دانلود/آپلود،
+    // مدت، پرچم کشور و رقص نور).
+    unawaited(AndroidVpn.notifShow());
     _fastTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
       final api = _api;
       if (api == null || _fastBusy) return;
       _fastBusy = true;
       try {
         status = await api.status().timeout(const Duration(seconds: 2));
+        final t = status?.traffic;
+        final cc = (status?.proxy?.countryCode ?? status?.exit?.countryCode ?? '').toUpperCase();
+        await AndroidVpn.notifPush(
+          up: t?.up ?? 0,
+          down: t?.down ?? 0,
+          secs: DateTime.now().difference(status?.proxy?.startedAt ?? DateTime.now()).inSeconds,
+          country: cc,
+          title: 'Firefox VPN',
+        );
       } catch (_) {
       } finally {
         _fastBusy = false;
@@ -256,6 +271,7 @@ class FirefoxService extends ChangeNotifier {
   void _stopFast() {
     _fastTimer?.cancel();
     _fastTimer = null;
+    unawaited(AndroidVpn.notifHide());
   }
 
   String _maskEmail(String e) {
