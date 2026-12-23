@@ -34,4 +34,7 @@ class AndroidVpn {
     String? country,
     String? title,
   }) async {}
+
+  /// هندلر «قطع اتصال» نوتیفیکیشن؛ دسکتاپ نوتیفیکیشن سفارشی ندارد.
+  static void notifListen(Future<void> Function() onDisconnect) {}
 }
