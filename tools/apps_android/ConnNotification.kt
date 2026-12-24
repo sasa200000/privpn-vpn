@@ -85,17 +85,22 @@ object ConnNotificationChannel {
         }, android.content.IntentFilter(ACTION_DISCONNECT), Context.RECEIVER_NOT_EXPORTED)
     }
 
-    /** سرویس STOP را می‌زند: اول خود VPN را قطع کن، بعد به Dart هم خبر بده. */
+    /** سرویس STOP را می‌زند: هر دو موتور وصل را قطع کن، بعد به Dart هم خبر بده. */
     internal fun requestDisconnect(context: Context) {
-        // چرا مستقیم سرویس VPN پلاگین؟ کاربر ممکن است اپ را بسته باشد و
+        // چرا مستقیم سرویس‌های VPN؟ کاربر ممکن است اپ را بسته باشد و
         // MainActivity (که receiver و کانال را دارد) نابود شده باشد؛ آن‌وقت
         // broadcast به جایی نمی‌رسید و «قطع اتصال» هیچ کاری نمی‌کرد.
-        // سرویس VPN همان پروسه است، پس با همان دستور رسمی STOP_SERVICE
-        // (همان کاری که stopV2Ray می‌کند) قطع می‌شود.
         try {
             val stop = Intent(context, com.github.blueboytm.flutter_v2ray.v2ray.services.V2rayVPNService::class.java)
                 .putExtra("COMMAND", com.github.blueboytm.flutter_v2ray.v2ray.utils.AppConfigs.V2RAY_SERVICE_COMMANDS.STOP_SERVICE)
             context.startService(stop)
+        } catch (_: Exception) {
+        }
+        try {
+            // موتور Firefox: سرویسش با ACTION_STOP خودش را تمیز خاموش می‌کند.
+            val ff = Intent(context, com.privpn.privpn_client.firefox.CoreService::class.java)
+                .setAction("com.privpn.privpn_client.firefox.STOP")
+            context.startService(ff)
         } catch (_: Exception) {
         }
         // و اگر اپ هنوز باز است، state خودش هم بسته شود.

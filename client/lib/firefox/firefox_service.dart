@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api.dart';
 import '../cloud_backup.dart';
+import '../session_ad.dart';
 import '../store.dart';
 import '../vpn_android.dart' show AndroidVpn;
 import 'core/core_api.dart';
@@ -71,6 +72,28 @@ class FirefoxService extends ChangeNotifier {
     return a != null && a.enabled && a.status == AccountStatus.ready;
   }
   bool get isReady => _api != null;
+
+  /// تایمر تبلیغاتی جلسه با موتور Firefox هم مشترک است؛ انقضایش همین‌جا
+  /// اتصال را قطع می‌کند تا صفحهٔ تبلیغ بتواند از هر صفحه‌ای باز شود.
+  static Future<void> _expireSession() async {
+    SessionClock.stop();
+    if (FirefoxService.I.isOn) {
+      try {
+        await FirefoxService.I.disconnect();
+      } catch (_) {}
+    }
+    await Store.endSession();
+  }
+
+  /// اگر وقت جلسه تمام شده باشد، اتصال را رد می‌کند؛ «اولین اتصال» (کاربر
+  /// هنوز وقتش را مصرف نکرده) مثل موتور عادی آزاد است.
+  static bool get hasSessionTime => Store.sessionLeftSec > 0 || !Store.sessionUsed;
+
+  /// بعد از اتصال موفق Firefox: وقت جلسه را از همان مهلت مشترک شروع کن.
+  Future<void> _startSessionIfNeeded() async {
+    if (Store.sessionLeftSec <= 0) await Store.startSession();
+    SessionClock.start(onExpire: () => unawaited(FirefoxService._expireSession()));
+  }
 
   Future<void> initialize() async {
     if (!supported) {
@@ -226,6 +249,9 @@ class FirefoxService extends ChangeNotifier {
     if (status?.proxyOn == true) {
       _requestedOn = true;
       _startFast();
+      // Firefox از قبل وصل بوده (مثلاً بعد از ری‌استارت اپ): تایمر هم
+      // از همان مهلت مشترک ادامه پیدا کند، نه اینکه بی‌نهایت باز بماند.
+      unawaited(_startSessionIfNeeded());
     } else {
       _stopFast();
       if (_requestedOn) {
@@ -747,6 +773,9 @@ class FirefoxService extends ChangeNotifier {
 
   Future<void> connect() async {
     if (!supported) throw UnsupportedError(_error ?? 'Firefox در این پلتفرم پشتیبانی نمی‌شود');
+    if (!hasSessionTime) {
+      throw StateError('وقت اتصال تمام شد؛ برای وصل شدن، تبلیغ ببین');
+    }
     if (accounts.isEmpty) throw StateError('ابتدا یک حساب Firefox اضافه کن');
     if (!accounts.any((a) => a.enabled && a.status == AccountStatus.ready)) {
       throw StateError('هیچ حساب Firefox فعالی وجود ندارد؛ حساب را دوباره وارد کن یا فعالش کن.');
@@ -790,6 +819,7 @@ class FirefoxService extends ChangeNotifier {
         unawaited(Api.syncWindowsTimezone(selectedCountry));
       }
       _requestedOn = true;
+      unawaited(_startSessionIfNeeded());
       _poll?.cancel();
       _poll = Timer.periodic(const Duration(seconds: 3), (_) {
         refresh().catchError((Object e) {

@@ -37,6 +37,14 @@ firefox_kotlin.mkdir(parents=True, exist_ok=True)
 
 core = (android_src / 'CoreService.kt').read_text(encoding='utf-8')
 core = core.replace('package com.privpn.firefoxvpn', f'package {firefox_pkg}', 1)
+# ACTION strings must live under this app's package, not the upstream one:
+# PendingIntent.getService checks the intent action against the service's
+# registered action, and ConnNotificationService sends the STOP action with
+# this app's package prefix. The upstream `com.privpn.firefoxvpn.STOP`
+# string never matched, so «قطع اتصال» from the notification never stopped
+# the Firefox engine.
+core = core.replace('com.privpn.firefoxvpn.STOP', f'{firefox_pkg}.STOP')
+core = core.replace('com.privpn.firefoxvpn.RECONNECT', f'{firefox_pkg}.RECONNECT')
 core = core.replace('import android.widget.Toast', 'import android.widget.Toast\nimport ' + main_pkg + '.MainActivity\nimport ' + main_pkg + '.R', 1)
 core = re.sub(r'^\s*(?:QuickTile\.refresh\([^\n]*\)|ConnectWidget\.updateAll\([^\n]*\))\s*\n', '', core, flags=re.M)
 core = core.replace('the app\'s button, the Quick\n * Settings tile', 'the app\'s button')

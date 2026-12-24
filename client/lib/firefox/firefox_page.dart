@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../session_ad.dart';
+import '../store.dart';
 import '../traffic_card.dart';
 import '../vpn_service.dart';
 import 'core/models.dart' show Account, AccountStatus, Location;
@@ -25,6 +27,7 @@ class FirefoxPage extends StatefulWidget {
 class _FirefoxPageState extends State<FirefoxPage> {
   final FirefoxService _service = FirefoxService.I;
   StreamSubscription<String>? _eventsSub;
+  bool _expiring = false;
 
   @override
   void initState() {
@@ -32,7 +35,57 @@ class _FirefoxPageState extends State<FirefoxPage> {
     _eventsSub = _service.events.listen((m) {
       if (mounted) _message(m);
     });
+    // تایمر جلسه روی کل اپ اجرا می‌شود؛ وقتی وقت Firefox تمام شود همین
+    // صفحه صفحهٔ تبلیغ را نشان می‌دهد (مثل صفحهٔ خانه).
+    SessionClock.start(onExpire: _onSessionExpire);
     unawaited(_service.initialize().then((_) => _service.watchUsage(true)));
+  }
+
+  /// وقت جلسه تمام شد: اتصال Firefox قطع و صفحهٔ تبلیغ برای گرفتن وقت
+  /// اضافه باز می‌شود.
+  Future<void> _onSessionExpire() async {
+    if (_expiring) return;
+    _expiring = true;
+    try {
+      await _service.refresh();
+    } catch (_) {}
+    if (_service.isOn) {
+      try {
+        await _service.disconnect();
+      } catch (_) {}
+    }
+    SessionClock.stop();
+    await Store.endSession();
+    if (!mounted) return;
+    final ok = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const AdPage()),
+    );
+    if (ok == true && mounted) {
+      SessionClock.start(onExpire: _onSessionExpire);
+      _message('${Store.adRewardMinutes} دقیقه وقت اضافه گرفتی — دوباره وصل شو');
+    }
+    if (mounted) setState(() {});
+    _expiring = false;
+  }
+
+  /// اگر وقت جلسه صفر باشد (و کاربر قبلاً وقتش را مصرف کرده) اول صفحهٔ
+  /// تبلیغ می‌آید؛ true یعنی اجازهٔ اتصال هست.
+  Future<bool> _ensureSessionTime() async {
+    if (FirefoxService.hasSessionTime) return true;
+    final ok = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const AdPage()),
+    );
+    if (!mounted) return false;
+    if (ok == true) {
+      SessionClock.start(onExpire: _onSessionExpire);
+      _message('${Store.adRewardMinutes} دقیقه وقت گرفتی — حالا می‌توانی وصل شوی');
+    } else {
+      _message('بدون وقت اتصال ممکن نیست؛ برای وصل شدن، تبلیغ ببین');
+    }
+    setState(() {});
+    return ok == true;
   }
 
   @override
@@ -158,6 +211,8 @@ class _FirefoxPageState extends State<FirefoxPage> {
       _message('اکانت انتخابی آماده نیست؛ دوباره وارد شو یا اکانت دیگری انتخاب کن');
       return;
     }
+    // بدون وقت اتصال، وصل نشو: اول تبلیغ و گرفتن ۳۰ دقیقه.
+    if (!await _ensureSessionTime()) return;
     setState(() => _connectingCode = location.code);
     try {
       final online = await _hasInternet();
@@ -315,6 +370,17 @@ class _FirefoxPageState extends State<FirefoxPage> {
             children: [
               TourTarget('ff.hero', FxReveal(key: const ValueKey('fx-r0'), index: 0, child: _heroCard(theme))),
               const SizedBox(height: 10),
+              SessionBanner(onOpenAd: () async {
+                final ok = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AdPage()),
+                );
+                if (ok == true && mounted) {
+                  SessionClock.start(onExpire: _onSessionExpire);
+                  _message('${Store.adRewardMinutes} دقیقه وقت اضافه گرفتی');
+                }
+                if (mounted) setState(() {});
+              }),
               if (_service.isOn && _service.status?.proxy != null) TrafficCard(reader: _trafficSample, title: 'اتصال Firefox', neon: true, fire: true),
               TourTarget('ff.ping', FxReveal(key: const ValueKey('fx-r2'), index: 2, child: _pingCard(theme, locations))),
               const SizedBox(height: 14),

@@ -14,6 +14,7 @@ import 'store.dart';
 import 'sfx.dart';
 import 'sim_env.dart';
 import 'app_tunnel.dart';
+import 'firefox/firefox_service.dart';
 import 'vpn_android.dart';
 import 'xray_config.dart';
 
@@ -198,8 +199,12 @@ class VpnService with WidgetsBindingObserver {
     Timer.periodic(const Duration(seconds: 45), (_) => Cores.refresh());
     if (Platform.isAndroid) {
       await _android.init(_onAndroid);
-      // «قطع اتصال» از نوتیفیکیشن: همان مسیر disconnect() اپ.
-      AndroidVpn.notifListen(disconnect);
+      if (!SimEnv.active) {
+        // «قطع اتصال» از نوتیفیکیشن: یک هندلر واحد برای هر دو موتور.
+        // قبلاً فقط disconnect موتور عادی نصب می‌شد، پس وقتی Firefox وصل
+        // بود دکمه‌ی نوتیفیکیشن هیچ‌کاری نمی‌کرد.
+        AndroidVpn.notifListen(_disconnectFromNotification);
+      }
     } else if (_desktop) {
       unawaited(_cleanupDesktopStartup());
     }
@@ -1646,6 +1651,23 @@ Future<String?> _attemptWindows(String link) async {
         unawaited(Api.restoreWindowsTimezone());
       }
       await Future.delayed(const Duration(milliseconds: 500));
+    }
+  }
+
+  /// «قطع اتصال» از نوتیفیکیشن: موتور Firefox و موتور عادی هر دو قطع
+  /// می‌شوند (فقط یکی از آن‌ها در عمل وصل است). ابتدا Firefox (چون
+  /// `CoreService` هم‌زمان با V2Ray نمی‌تواند کار کند) و بعد موتور عادی.
+  Future<void> _disconnectFromNotification() async {
+    try {
+      await FirefoxService.I.refresh();
+    } catch (_) {}
+    if (FirefoxService.I.isOn) {
+      try {
+        await FirefoxService.I.disconnect();
+      } catch (_) {}
+    }
+    if (status.value.phase != Phase.off || _proc != null) {
+      await disconnect();
     }
   }
 
