@@ -1636,11 +1636,10 @@ class _LocationsPageState extends State<LocationsPage> {
         await Store.removeCustom(id);
       }
     }
-    // also clear non-removable server configs from local selection/cache view
+    // also clear server configs from local view/selection (server sync may repopulate later)
     await Store.setConfigs(const []);
     await Store.setServerId('');
     Store.applySelection();
-    unawaited(Api.refreshConfigs());
     if (mounted) {
       setState(() {});
       snack(context, 'همهٔ کانفیگ‌ها حذف شدند');
