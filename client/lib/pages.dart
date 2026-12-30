@@ -3205,23 +3205,83 @@ class _AdvancedPageState extends State<AdvancedPage> {
     );
   }
 
-  Future<void> _copyDiag() async {
+  String _buildDiag() {
     final up = Store.statUp, down = Store.statDown;
     final al = VpnService.I.attemptLog;
-    final txt = [
+    final cfg = Store.config.value;
+    final sel = cfg == null
+        ? 'none'
+        : '${cfg['id']} | ${cfg['name'] ?? ''} | ${cfg['protocol'] ?? ''}/${cfg['transport'] ?? ''} | code=${cfg['code'] ?? ''} country=${cfg['country'] ?? ''}';
+    final linkHost = () {
+      try { return Uri.parse('${cfg?['link'] ?? ''}').host; } catch (_) { return ''; }
+    }();
+    return [
       'PRIVPN $kAppVersion',
       'platform: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
       'device: ${Store.deviceId}',
       'sessions: ${Store.statSessions}  traffic: ${fmtBytes(up + down)}',
       'autoOff: ${Store.autoOffHours}h  usageAlert: ${Store.usageAlertMb}MB  confirmDisconnect: ${Store.confirmDisconnect}',
       'upstream: ${Store.upstreamProxyEnabled}  lite: ${Store.lite.value}',
+      'dnsChoice: ${Store.getInt('dns_choice', 0)}  blockQuic: ${Store.getBool('block_quic', false)}  blockTorrent: ${Store.getBool('block_torrent', false)}  blockStun: ${Store.getBool('block_stun', true)}  mux: ${Store.getBool('mux_on', false)}',
+      'configs: total=${Store.configs.value.length} custom=${Store.customConfigs.length} server=${Store.serverConfigs.length} serverId=${Store.serverId}',
+      'selected: $sel',
+      'selectedHost: $linkHost',
       'syncError: ${Api.lastSyncError}',
       'libsingbox: ${VpnService.I.coreDiag}',
       'android: ${VpnService.I.androidDiag}',
-      'connLog: ${(al.length > 10 ? al.sublist(al.length - 10) : al).join(' | ').replaceAll('\n', ' ')}',
+      'pingCache: ${VpnService.I.pingCache.length} entries',
+      'connLogCount: ${al.length}',
+      'connLog:',
+      for (final line in al) '  - $line',
     ].join('\n');
+  }
+
+  Future<void> _copyDiag() async {
+    final txt = _buildDiag();
     await Clipboard.setData(ClipboardData(text: txt));
-    if (mounted) snack(context, 'گزارش تشخیصی کپی شد');
+    if (mounted) snack(context, 'گزارش کامل کپی شد');
+  }
+
+  Future<void> _showDiag() async {
+    final txt = _buildDiag();
+    if (!mounted) return;
+    final p = P.of(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: p.card,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Expanded(child: Text('گزارش کامل', style: TextStyle(color: p.text, fontSize: 17, fontWeight: FontWeight.w800))),
+                TextButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: txt));
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (mounted) snack(context, 'گزارش کامل کپی شد');
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: const Text('کپی'),
+                ),
+              ]),
+              const SizedBox(height: 8),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.62),
+                child: SingleChildScrollView(
+                  child: SelectableText(txt, style: TextStyle(color: p.sub, fontSize: 12, height: 1.5)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -3458,9 +3518,9 @@ class _AdvancedPageState extends State<AdvancedPage> {
         STile(
           icon: Icons.bug_report_rounded,
           iconColor: const Color(0xFF5B5FE6),
-          title: 'کپی گزارش تشخیصی',
-          subtitle: 'نسخه، پلتفرم و تنظیمات برای ارسال به پشتیبانی',
-          onTap: _copyDiag,
+          title: 'گزارش کامل (کپی/نمایش)',
+          subtitle: 'گزارش کامل اتصال، DNS، کانفیگ انتخاب‌شده و خطاها برای ارسال',
+          onTap: _showDiag,
         ),
         STile(
           icon: Icons.campaign_rounded,
