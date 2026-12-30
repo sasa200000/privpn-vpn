@@ -1600,6 +1600,53 @@ class _LocationsPageState extends State<LocationsPage> {
     }
   }
 
+  Future<void> _deleteAllConfigs() async {
+    final p = P.of(context);
+    final list = List<Map<String, dynamic>>.from(Store.configs.value);
+    if (list.isEmpty) {
+      snack(context, 'کانفیگی برای حذف نیست');
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('حذف همه کانفیگ‌ها', style: TextStyle(color: p.text, fontSize: 16, fontWeight: FontWeight.bold)),
+        content: Text('همهٔ ${list.length} کانفیگ حذف شوند؟ این کار برگشت‌پذیر نیست.', style: TextStyle(color: p.sub, fontSize: 13)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('حذف همه'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    if (VpnService.I.status.value.phase == Phase.on) {
+      await VpnService.I.disconnect();
+    }
+    for (final c in list) {
+      final id = '${c['id']}';
+      VpnService.I.pingCache.remove(id);
+      _ms.remove(id);
+      if (Store.isRemovable(c)) {
+        await Store.removeCustom(id);
+      }
+    }
+    // also clear non-removable server configs from local selection/cache view
+    await Store.setConfigs(const []);
+    await Store.setServerId('');
+    Store.applySelection();
+    unawaited(Api.refreshConfigs());
+    if (mounted) {
+      setState(() {});
+      snack(context, 'همهٔ کانفیگ‌ها حذف شدند');
+    }
+  }
+
   static const Color _kPurple = Color(0xFFB45CFF);
   static const Color _kGreenMs = Color(0xFF29E07F);
 
@@ -1772,6 +1819,16 @@ class _LocationsPageState extends State<LocationsPage> {
             textDirection: TextDirection.rtl,
             child: Row(children: [
               Expanded(child: Text('لوکیشن‌ها', style: TextStyle(color: p.text, fontSize: 24, fontWeight: FontWeight.w800))),
+              GestureDetector(
+                onTap: _deleteAllConfigs,
+                child: Container(
+                  width: 42,
+                  height: 42,
+                  margin: const EdgeInsets.only(left: 8),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: p.card),
+                  child: const Icon(Icons.delete_sweep_rounded, color: Colors.redAccent, size: 22),
+                ),
+              ),
               GestureDetector(
                 onTap: () => _openCountryPicker(p),
                 child: Container(
@@ -2095,6 +2152,24 @@ class _LocationsPageState extends State<LocationsPage> {
                             ),
                             const SizedBox(width: 12),
                             Expanded(child: Text('افزودن سرور شخصی', style: TextStyle(color: p.text, fontSize: 15, fontWeight: FontWeight.w700))),
+                          ]),
+                        ),
+                      ));
+                      children.add(_rowShell(
+                        p,
+                        selected: false,
+                        onTap: _deleteAllConfigs,
+                        child: Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Row(children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.redAccent.withOpacity(0.12), border: Border.all(color: Colors.redAccent.withOpacity(0.35))),
+                              child: const Icon(Icons.delete_sweep_rounded, color: Colors.redAccent, size: 24),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(child: Text('حذف همه کانفیگ‌ها', style: TextStyle(color: Colors.redAccent, fontSize: 15, fontWeight: FontWeight.w700))),
                           ]),
                         ),
                       ));
