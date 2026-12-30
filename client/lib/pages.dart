@@ -1603,6 +1603,157 @@ class _LocationsPageState extends State<LocationsPage> {
   static const Color _kPurple = Color(0xFFB45CFF);
   static const Color _kGreenMs = Color(0xFF29E07F);
 
+  // Free-v2ray-Configs: pick a country flag to import that country's configs.
+  static const List<(String, String, String)> _countrySources = [
+    ('Iran-ready (verified)', 'IR', 'iran/configs_base64.txt'),
+    ('Albania', 'AL', 'Countries/Albania.txt'),
+    ('Argentina', 'AR', 'Countries/Argentina.txt'),
+    ('Armenia', 'AM', 'Countries/Armenia.txt'),
+    ('Australia', 'AU', 'Countries/Australia.txt'),
+    ('Austria', 'AT', 'Countries/Austria.txt'),
+    ('Bahrain', 'BH', 'Countries/Bahrain.txt'),
+    ('Belarus', 'BY', 'Countries/Belarus.txt'),
+    ('Belgium', 'BE', 'Countries/Belgium.txt'),
+    ('Brazil', 'BR', 'Countries/Brazil.txt'),
+    ('Bulgaria', 'BG', 'Countries/Bulgaria.txt'),
+    ('Cambodia', 'KH', 'Countries/Cambodia.txt'),
+    ('Canada', 'CA', 'Countries/Canada.txt'),
+    ('China', 'CN', 'Countries/China.txt'),
+    ('Colombia', 'CO', 'Countries/Colombia.txt'),
+    ('Croatia', 'HR', 'Countries/Croatia.txt'),
+    ('Czechia', 'CZ', 'Countries/Czechia.txt'),
+    ('Denmark', 'DK', 'Countries/Denmark.txt'),
+    ('Egypt', 'EG', 'Countries/Egypt.txt'),
+    ('Estonia', 'EE', 'Countries/Estonia.txt'),
+    ('Finland', 'FI', 'Countries/Finland.txt'),
+    ('France', 'FR', 'Countries/France.txt'),
+    ('Germany', 'DE', 'Countries/Germany.txt'),
+    ('Greece', 'GR', 'Countries/Greece.txt'),
+    ('Hong_Kong', 'HK', 'Countries/Hong_Kong.txt'),
+    ('Hungary', 'HU', 'Countries/Hungary.txt'),
+    ('Iceland', 'IS', 'Countries/Iceland.txt'),
+    ('India', 'IN', 'Countries/India.txt'),
+    ('Indonesia', 'ID', 'Countries/Indonesia.txt'),
+    ('Ireland', 'IE', 'Countries/Ireland.txt'),
+    ('Israel', 'IL', 'Countries/Israel.txt'),
+    ('Italy', 'IT', 'Countries/Italy.txt'),
+    ('Japan', 'JP', 'Countries/Japan.txt'),
+    ('Kazakhstan', 'KZ', 'Countries/Kazakhstan.txt'),
+    ('Latvia', 'LV', 'Countries/Latvia.txt'),
+    ('Libya', 'LY', 'Countries/Libya.txt'),
+    ('Lithuania', 'LT', 'Countries/Lithuania.txt'),
+    ('Luxembourg', 'LU', 'Countries/Luxembourg.txt'),
+    ('Malaysia', 'MY', 'Countries/Malaysia.txt'),
+    ('Mexico', 'MX', 'Countries/Mexico.txt'),
+    ('Moldova', 'MD', 'Countries/Moldova.txt'),
+    ('Montenegro', 'ME', 'Countries/Montenegro.txt'),
+    ('Myanmar', 'MM', 'Countries/Myanmar.txt'),
+    ('Nepal', 'NP', 'Countries/Nepal.txt'),
+    ('New_Zealand', 'NZ', 'Countries/New_Zealand.txt'),
+    ('Nigeria', 'NG', 'Countries/Nigeria.txt'),
+    ('North_Macedonia', 'MK', 'Countries/North_Macedonia.txt'),
+    ('Norway', 'NO', 'Countries/Norway.txt'),
+    ('Oman', 'OM', 'Countries/Oman.txt'),
+    ('Peru', 'PE', 'Countries/Peru.txt'),
+    ('Philippines', 'PH', 'Countries/Philippines.txt'),
+    ('Poland', 'PL', 'Countries/Poland.txt'),
+    ('Portugal', 'PT', 'Countries/Portugal.txt'),
+    ('Puerto_Rico', 'PR', 'Countries/Puerto_Rico.txt'),
+    ('Romania', 'RO', 'Countries/Romania.txt'),
+    ('Russia', 'RU', 'Countries/Russia.txt'),
+    ('Serbia', 'RS', 'Countries/Serbia.txt'),
+    ('Singapore', 'SG', 'Countries/Singapore.txt'),
+    ('Slovakia', 'SK', 'Countries/Slovakia.txt'),
+    ('Slovenia', 'SI', 'Countries/Slovenia.txt'),
+    ('South_Africa', 'ZA', 'Countries/South_Africa.txt'),
+    ('South_Korea', 'KR', 'Countries/South_Korea.txt'),
+    ('Spain', 'ES', 'Countries/Spain.txt'),
+    ('Sri_Lanka', 'LK', 'Countries/Sri_Lanka.txt'),
+    ('Sweden', 'SE', 'Countries/Sweden.txt'),
+    ('Switzerland', 'CH', 'Countries/Switzerland.txt'),
+    ('Taiwan', 'TW', 'Countries/Taiwan.txt'),
+    ('Tajikistan', 'TJ', 'Countries/Tajikistan.txt'),
+    ('Thailand', 'TH', 'Countries/Thailand.txt'),
+    ('The_Netherlands', 'NL', 'Countries/The_Netherlands.txt'),
+    ('Turkey', 'TR', 'Countries/Turkey.txt'),
+    ('Turkmenistan', 'TM', 'Countries/Turkmenistan.txt'),
+    ('U_S_Virgin_Islands', 'VI', 'Countries/U_S_Virgin_Islands.txt'),
+    ('Ukraine', 'UA', 'Countries/Ukraine.txt'),
+    ('United_Arab_Emirates', 'AE', 'Countries/United_Arab_Emirates.txt'),
+    ('United_Kingdom', 'GB', 'Countries/United_Kingdom.txt'),
+    ('United_States', 'US', 'Countries/United_States.txt'),
+    ('Vietnam', 'VN', 'Countries/Vietnam.txt'),
+  ];
+
+  Future<void> _importCountrySource(String name, String code, String path) async {
+    final url = 'https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/$path';
+    final label = name.startsWith('Iran-ready') ? 'Iran-ready' : name.replaceAll('_', ' ');
+    snack(context, 'در حال گرفتن کانفیگ‌های $label…');
+    final links = await linksFromUrl(url);
+    if (!mounted) return;
+    if (links.isEmpty) {
+      snack(context, 'هیچ کانفیگی از $label پیدا نشد (اینترنت یا لینک را چک کن)');
+      return;
+    }
+    // keep the list manageable: take a spread across the file, cap at 40.
+    var pick = links;
+    if (pick.length > 40) {
+      final step = pick.length / 40;
+      pick = [for (var i = 0; i < 40; i++) pick[(i * step).floor()]];
+    }
+    final n = await addLinks(pick, country: label, code: code);
+    if (!mounted) return;
+    snack(context, n > 0 ? '$n کانفیگ $label اضافه شد' : 'کانفیگ‌های $label از قبل اضافه شده‌اند');
+    setState(() {});
+  }
+
+  void _openCountryPicker(P p) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text('یک کشور انتخاب کنید', style: TextStyle(color: p.text, fontSize: 16, fontWeight: FontWeight.w800)),
+        content: SizedBox(
+          width: 420,
+          height: 420,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: GridView.builder(
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 5,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1,
+              ),
+              itemCount: _countrySources.length,
+              itemBuilder: (_, i) {
+                final e = _countrySources[i];
+                return InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _importCountrySource(e.$1, e.$2, e.$3);
+                  },
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: p.bg.withOpacity(0.55),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: p.border.withOpacity(0.5)),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(flagOf(e.$2), style: const TextStyle(fontSize: 26)),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('بستن'))],
+      ),
+    );
+  }
+
   Widget _roundBtn(P p, IconData icon, VoidCallback onTap, {String? tip}) => Tooltip(
         message: tip ?? '',
         child: InkResponse(
@@ -1621,6 +1772,16 @@ class _LocationsPageState extends State<LocationsPage> {
             textDirection: TextDirection.rtl,
             child: Row(children: [
               Expanded(child: Text('لوکیشن‌ها', style: TextStyle(color: p.text, fontSize: 24, fontWeight: FontWeight.w800))),
+              GestureDetector(
+                onTap: () => _openCountryPicker(p),
+                child: Container(
+                  width: 42,
+                  height: 42,
+                  margin: const EdgeInsets.only(left: 8),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: p.card),
+                  child: Icon(Icons.public_rounded, color: p.accent2, size: 22),
+                ),
+              ),
               GestureDetector(
                 onTap: () => setState(() => _tab = _tab == 'fav' ? 'all' : 'fav'),
                 child: Container(

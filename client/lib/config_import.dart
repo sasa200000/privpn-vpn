@@ -477,7 +477,7 @@ String _hostOf(Map<String, dynamic>? o) {
   return '';
 }
 
-Future<int> addLinks(List<String> links, {bool select = true}) async {
+Future<int> addLinks(List<String> links, {bool select = true, String country = '', String code = ''}) async {
   var n = 0;
   String? firstId;
   for (final l in links) {
@@ -496,8 +496,8 @@ Future<int> addLinks(List<String> links, {bool select = true}) async {
       'link': link,
       'protocol': info.protocol,
       'transport': info.transport,
-      'country': '',
-      'code': '',
+      'country': country,
+      'code': code,
     });
     firstId ??= id;
     n++;
